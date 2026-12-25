@@ -4024,7 +4024,7 @@ dependencies = [
 
 [[package]]
 name = "rpp"
-version = "0.1.0-alpha.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bincode",
  "crc32fast",
@@ -4051,7 +4051,7 @@ dependencies = [
 
 [[package]]
 name = "rpp-archive"
-version = "0.1.0-alpha.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "flate2",
  "tar",
@@ -4061,7 +4061,7 @@ dependencies = [
 
 [[package]]
 name = "rpp-cli"
-version = "0.1.0-alpha.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -4097,7 +4097,7 @@ dependencies = [
 
 [[package]]
 name = "rpp-fetch"
-version = "0.1.0-alpha.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "dirs",
  "rpp-archive",
@@ -4113,7 +4113,7 @@ dependencies = [
 
 [[package]]
 name = "rpp-js"
-version = "0.1.0-alpha.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "deno_core",
  "deno_error",
@@ -4134,7 +4134,7 @@ dependencies = [
 
 [[package]]
 name = "rpp-squash"
-version = "0.1.0-alpha.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "globset",
  "oxipng",
@@ -4150,7 +4150,7 @@ dependencies = [
 
 [[package]]
 name = "rpp-wasm"
-version = "0.1.0-alpha.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "sha2",
  "tempfile",
