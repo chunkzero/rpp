@@ -161,7 +161,15 @@ impl JsPluginInstance {
         };
         let output = runtime
             .call(&self.engine, call, host, &self.cancellation)
-            .map_err(|e| Failure::Call(render(&e)))?;
+            .map_err(|e| {
+                #[cfg(feature = "wasm")]
+                if matches!(e, rpp_js::Error::Deadline) {
+                    if let Some(message) = host.components.timeout.take() {
+                        return Failure::Call(message);
+                    }
+                }
+                Failure::Call(render(&e))
+            })?;
         log::emit(self.id(), &output.logs);
         Ok(output)
     }

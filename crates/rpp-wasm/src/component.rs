@@ -8,7 +8,7 @@ use wasmtime::Engine;
 use wasmtime_wasi::p2;
 
 use crate::engine::ticks_for;
-use crate::instance::map_timeout;
+use crate::instance::map_trap;
 use crate::store::link_instant_subscriptions;
 use crate::types::{Function, Permissions, Schema};
 use crate::value::value_type;
@@ -81,12 +81,12 @@ impl CompiledComponent {
         store.set_epoch_deadline(ticks);
         let instance = linker
             .instantiate(&mut store, &self.component)
-            .map_err(|error| map_timeout(error, deadline))?;
+            .map_err(|error| map_trap(error, &store, self.engine.limits.memory_bytes, deadline))?;
         Ok(WasmInstance {
             store,
             instance,
             epoch_ticks: self.engine.limits.epoch_ticks(),
-            deadline: self.engine.limits.deadline,
+            limits: self.engine.limits,
         })
     }
 }

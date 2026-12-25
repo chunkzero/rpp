@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use wasmtime::component::{Linker, Resource, ResourceTable};
-use wasmtime::{StoreContextMut, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{ResourceLimiter, StoreContextMut, StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::p2::{subscribe, DynPollable, Pollable};
 use wasmtime_wasi::{
     async_trait, FsPerms, HostMonotonicClock, HostWallClock, WasiCtx, WasiCtxBuilder, WasiCtxView,
@@ -69,10 +69,21 @@ pub(crate) fn link_instant_subscriptions(linker: &mut Linker<StoreData>) -> wasm
     Ok(())
 }
 
+pub(crate) const MAX_TABLE_ELEMENTS: usize = 1_000_000;
+
+/// What the host refused to grow.
+#[derive(Clone, Copy)]
+pub(crate) enum Growth {
+    Memory,
+    Table,
+}
+
 pub(crate) struct StoreData {
     pub(crate) wasi: WasiCtx,
     pub(crate) table: ResourceTable,
-    pub(crate) limits: StoreLimits,
+    limits: StoreLimits,
+    /// The latest growth denied during the current call.
+    pub(crate) growth_denied: Option<Growth>,
 }
 
 impl StoreData {
@@ -122,14 +133,57 @@ impl StoreData {
         Ok(Self {
             wasi: builder.build(),
             table: ResourceTable::new(),
+            growth_denied: None,
             limits: StoreLimitsBuilder::new()
                 .memory_size(memory_bytes)
                 .memories(8)
                 .tables(64)
-                .table_elements(1_000_000)
+                .table_elements(MAX_TABLE_ELEMENTS)
                 .instances(128)
                 .build(),
         })
+    }
+}
+
+impl ResourceLimiter for StoreData {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        let allowed = self.limits.memory_growing(current, desired, maximum)?;
+        // Preserve memory.grow's -1 result. Raising the host cap cannot help
+        // when the request also exceeds the module's own maximum.
+        if !allowed && maximum.is_none_or(|max| desired <= max) {
+            self.growth_denied = Some(Growth::Memory);
+        }
+        Ok(allowed)
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        let allowed = self.limits.table_growing(current, desired, maximum)?;
+        if !allowed && maximum.is_none_or(|max| desired <= max) {
+            self.growth_denied = Some(Growth::Table);
+        }
+        Ok(allowed)
+    }
+
+    fn memories(&self) -> usize {
+        self.limits.memories()
+    }
+
+    fn tables(&self) -> usize {
+        self.limits.tables()
+    }
+
+    fn instances(&self) -> usize {
+        self.limits.instances()
     }
 }
 

@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
 
 use rpp_js::{Bundle, Call, Cancellation, Limits};
 use serde::{Deserialize, Serialize};
@@ -207,8 +206,7 @@ impl Shared {
         phase: Phase,
         generator: Option<&'a mut dyn GeneratorHost>,
     ) -> JsHost<'a> {
-        let deadline = Instant::now() + self.limits.time;
-        JsHost::new(&self.access, phase, deadline, generator)
+        JsHost::new(&self.access, phase, self.limits.time, generator)
     }
 }
 
@@ -336,7 +334,7 @@ fn describe(
     let (mut runtime, _) = engine
         .load(id, bundle, limits, clock, &cancellation)
         .map_err(|e| e.to_string().trim_end().to_string())?;
-    let mut host = JsHost::new(access, Phase::Load, Instant::now() + limits.time, None);
+    let mut host = JsHost::new(access, Phase::Load, limits.time, None);
     let call = Call {
         export: "describe",
         args: Value::Null,
