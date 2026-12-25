@@ -61,7 +61,7 @@ pub(super) fn absolute_sources(json: &str, dir: &Path) -> Option<SourceMap> {
         Some(source_root) => dir.join(source_root),
         None => dir.to_path_buf(),
     };
-    for source in &mut map.sources {
+    for source in map.sources.iter_mut().flatten() {
         *source = normalize(&base.join(&*source))
             .to_string_lossy()
             .into_owned();

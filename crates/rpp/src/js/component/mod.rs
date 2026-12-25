@@ -6,7 +6,7 @@ mod wire;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rpp_js::HostReply;
 use rpp_wasm::{
@@ -31,6 +31,8 @@ struct Slot {
 pub(super) struct Components {
     job: u64,
     slots: Vec<Slot>,
+    /// The JS watchdog may terminate execution before the SDK can throw.
+    pub(super) timeout: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -50,12 +52,14 @@ impl Components {
         Self {
             job: NEXT_JOB.fetch_add(1, Ordering::Relaxed),
             slots: Vec::new(),
+            timeout: None,
         }
     }
 
     pub(super) fn load(
         &mut self,
         access: &RuntimeAccess,
+        plugin_limit: Duration,
         deadline: Instant,
         value: Value,
     ) -> Result<HostReply, String> {
@@ -67,11 +71,14 @@ impl Components {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let instance = match component.instantiate_with_deadline(permissions(access), remaining) {
             Ok(instance) => instance,
-            Err(error @ WasmError::Timeout(_)) => return Ok(failure("timeout", &error)),
+            Err(WasmError::Timeout(limit)) => {
+                return Ok(self.timeout(&args.name, "load", limit, remaining, plugin_limit));
+            }
             Err(error) => {
                 return Err(format!(
-                    "component `{}` failed to instantiate: {error}",
-                    args.name
+                    "component `{}` failed to instantiate: {}",
+                    args.name,
+                    diagnostic(&error)
                 ));
             }
         };
@@ -95,6 +102,7 @@ impl Components {
     pub(super) fn call(
         &mut self,
         access: &RuntimeAccess,
+        plugin_limit: Duration,
         deadline: Instant,
         value: Value,
         bytes: Option<Vec<u8>>,
@@ -111,17 +119,51 @@ impl Components {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let results = match instance.call_with_deadline(&args.path, &params, remaining) {
             Ok(results) => results,
-            Err(error @ WasmError::Timeout(_)) => {
+            Err(WasmError::Timeout(limit)) => {
                 slot.instance = None;
-                return Ok(failure("timeout", &error));
+                let name = slot.name.clone();
+                return Ok(self.timeout(&name, &args.path, limit, remaining, plugin_limit));
             }
-            Err(error @ WasmError::Trap(_)) => {
+            Err(
+                error @ (WasmError::Trap(_)
+                | WasmError::MemoryGrowthDenied { .. }
+                | WasmError::TableGrowthDenied { .. }
+                | WasmError::HostcallFuel(_)),
+            ) => {
                 slot.instance = None;
-                return Ok(failure("trap", &error));
+                return Ok(failure("trap", &diagnostic(&error)));
             }
             Err(error) => return Err(error.to_string()),
         };
         results_reply(function, &args.path, results)
+    }
+
+    fn timeout(
+        &mut self,
+        component: &str,
+        path: &str,
+        limit: Duration,
+        remaining: Duration,
+        plugin_limit: Duration,
+    ) -> HostReply {
+        // The call was stopped by whichever ran out first: the time the plugin had left or
+        // the component's own limit.
+        if limit != remaining {
+            let message = format!(
+                "{}. Increase build.wasm.executionDeadlineSeconds in rpp.config.ts",
+                WasmError::Timeout(limit)
+            );
+            return failure("timeout", &message);
+        }
+        let message = format!(
+            "the plugin's execution deadline of {plugin_limit:?} ran out during this call. \
+             Increase build.limits.executionDeadlineSeconds in rpp.config.ts; each component call \
+             is also limited by build.wasm.executionDeadlineSeconds"
+        );
+        self.timeout = Some(format!(
+            "component `{component}` export `{path}` timed out: {message}"
+        ));
+        failure("timeout", &message)
     }
 
     fn slot(&mut self, handle: &str) -> Result<&mut Slot, String> {
@@ -141,10 +183,28 @@ fn parse<T: serde::de::DeserializeOwned>(name: &str, value: Value) -> Result<T, 
 }
 
 /// The reply for a load or call that timed out or trapped.
-fn failure(kind: &str, error: &WasmError) -> HostReply {
+fn failure(kind: &str, message: &str) -> HostReply {
     HostReply {
-        value: json!({ "failure": { "kind": kind, "message": error.to_string() } }),
+        value: json!({ "failure": { "kind": kind, "message": message } }),
         bytes: None,
+    }
+}
+
+fn diagnostic(error: &WasmError) -> String {
+    let megabytes = |bytes: &usize| bytes / (1024 * 1024);
+    match error {
+        WasmError::MemoryGrowthDenied { limit, source } => format!(
+            "memory growth beyond the {} MB limit was denied during this call ({}). If the \
+             component ran out of memory, increase build.wasm.memoryLimitMb in rpp.config.ts",
+            megabytes(limit),
+            source.root_cause()
+        ),
+        WasmError::HostcallFuel(limit) => format!(
+            "the call copied more data to the host than the {} MB memory limit allows. Increase \
+             build.wasm.memoryLimitMb in rpp.config.ts",
+            megabytes(limit)
+        ),
+        _ => error.to_string(),
     }
 }
 
@@ -252,7 +312,7 @@ mod tests {
         let mut current = Components::new();
         let call = json!({ "handle": format!("{}:0", previous.job), "path": "f", "args": [] });
         let error = current
-            .call(&access, Instant::now(), call, None)
+            .call(&access, Duration::ZERO, Instant::now(), call, None)
             .unwrap_err();
         assert_eq!(error, "component handle released");
     }

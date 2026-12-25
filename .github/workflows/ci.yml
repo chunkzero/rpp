@@ -107,6 +107,9 @@ jobs:
           cache-key: test
           v8-profile: debug
       - run: just require-wasm test
+      - name: Save the prebuilt V8 library for the Cargo cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        run: .github/scripts/v8-archive.sh save target/debug
       - name: Report disk usage
         if: always()
         run: |
@@ -139,6 +142,9 @@ jobs:
         with:
           cache-provider: basic
       - run: mise exec -- just verify-jvm
+      - name: Save the prebuilt V8 library for the Cargo cache
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        run: .github/scripts/v8-archive.sh save target/debug
 
   # A cold build takes under a minute, less than restoring and saving a Windows cache.
   windows:

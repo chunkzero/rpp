@@ -10,16 +10,19 @@ use super::session::BuildSession;
 /// The overlay `plugin` emits into for `requested`, with its range clipped to the pack's, or
 /// `None` when the ranges do not overlap.
 ///
-/// The directory is `<plugin>_<min>-<max>` from the requested range, so it does not change
-/// with the pack's range. Plugin ids cannot contain the `_<n>-<n>` suffix ambiguously, so two
-/// plugins never share a directory.
+/// The directory is `<plugin>_<min>-<max>` from the requested range, or `<plugin>_<min>-max`
+/// without an upper bound, so it does not change with the pack's range. The suffix holds the
+/// last underscore, so two plugins never share a directory.
 pub(super) fn plan(
     plugin: &str,
     requested: FormatRange,
     pack: FormatRange,
 ) -> std::result::Result<Option<OverlayRecord>, String> {
     validate_format(requested, "format")?;
-    let directory = format!("{plugin}_{}-{}", requested.min, requested.max);
+    let directory = match requested.max {
+        u32::MAX => format!("{plugin}_{}-max", requested.min),
+        max => format!("{plugin}_{}-{max}", requested.min),
+    };
     if !is_overlay_directory(&directory) {
         return Err(format!("`{directory}` is not a valid overlay directory"));
     }
@@ -33,7 +36,7 @@ pub(super) fn plan(
 
 impl BuildSession<'_> {
     /// Regenerate `pack.mcmeta` with the overlays generators emitted into that still hold
-    /// files, in plugin order and then by range, ahead of the configured overlays.
+    /// files, in plugin order and then by first emit, ahead of the configured overlays.
     ///
     /// Generators that ran earlier in the build read `pack.mcmeta` without these entries.
     pub(super) fn insert_plugin_overlays(&mut self) -> Result<()> {
@@ -43,12 +46,10 @@ impl BuildSession<'_> {
             let Some(entry) = self.manifest.generators.get(factory.id()) else {
                 continue;
             };
-            let mut overlays = entry
+            let overlays = entry
                 .overlays
                 .iter()
-                .filter(|overlay| self.output.has_files_under(&overlay.directory))
-                .collect::<Vec<_>>();
-            overlays.sort_by_key(|overlay| (overlay.min, overlay.max, &overlay.directory));
+                .filter(|overlay| self.output.has_files_under(&overlay.directory));
             for overlay in overlays {
                 let directory = &overlay.directory;
                 let fail = |message: String| Error::Generator {

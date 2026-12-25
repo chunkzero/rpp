@@ -17,10 +17,10 @@ use serde_json::{json, Value};
 /// Emits `options.bands` as overlays and records the `pack.mcmeta` it reads.
 const SHADERS: &str = r##"
 import { definePlugin } from "rpp";
-export default definePlugin<{ bands: [number, number][] }>({
+export default definePlugin<{ bands: [number, number?][] }>({
   generate(ctx) {
     for (const [min, max] of ctx.options.bands) {
-      ctx.emitOverlay({ min, max }, "assets/minecraft/shaders/core/x.vsh", `${min}-${max}`);
+      ctx.emitOverlay({ min, max }, "assets/minecraft/shaders/core/x.vsh", `${min}-${max ?? "max"}`);
     }
     ctx.emit("seen.mcmeta", ctx.readText("pack.mcmeta") ?? "");
   },
@@ -106,7 +106,7 @@ fn entry(directory: &str, min: u32, max: u32) -> Value {
 #[test]
 fn overlays_are_emitted_clipped_and_listed_before_configured_ones() {
     let project = Project::new();
-    build(&project, "[[41, 60], [1, 40], [70, 80]]");
+    build(&project, "[[1, 40], [41, 60], [70, 80], [70]]");
 
     let shader = "assets/minecraft/shaders/core/x.vsh";
     assert_eq!(
@@ -120,6 +120,7 @@ fn overlays_are_emitted_clipped_and_listed_before_configured_ones() {
         "41-60"
     );
     assert!(!project.out_exists("shaders_70-80"));
+    assert!(!project.out_exists("shaders_70-max"));
     assert_eq!(
         project.read_out("extra_50-69/assets/extra/a.txt").unwrap(),
         "a"
@@ -139,6 +140,22 @@ fn overlays_are_emitted_clipped_and_listed_before_configured_ones() {
         seen["overlays"]["entries"],
         json!([{ "directory": "modern", "min_format": 65, "max_format": 69 }])
     );
+}
+
+#[test]
+fn overlapping_ranges_are_listed_in_emit_order() {
+    let project = Project::new();
+    let expected = json!([
+        entry("shaders_55-max", 55, 69),
+        entry("shaders_34-69", 34, 69),
+        entry("shaders_34-40", 34, 40),
+        entry("extra_50-69", 50, 69),
+        entry("modern", 65, 69),
+    ]);
+    for _ in 0..2 {
+        build(&project, "[[55], [34, 69], [34, 40], [55]]");
+        assert_eq!(overlays(&project), expected);
+    }
 }
 
 #[test]

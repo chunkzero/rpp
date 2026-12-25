@@ -18,7 +18,9 @@ inputs:
     description: Save the Cargo cache after the job. Defaults to pushes to main only.
     default: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
   v8-profile:
-    description: Target profile directory (debug or release) whose prebuilt V8 library to restore.
+    description: >-
+      Target profile directory (debug or release) whose prebuilt V8 library to restore. Jobs that
+      save the cache must end with `v8-archive.sh save target/<profile>`.
     default: ""
 
 runs:
@@ -47,6 +49,8 @@ runs:
     - if: inputs.cache-key != ''
       uses: Swatinem/rust-cache@v2
       with:
+        # Bump to drop caches that a change here makes unusable.
+        prefix-key: v1-rust
         shared-key: ${{ inputs.cache-key }}
         save-if: ${{ inputs.save-cache }}
         cache-on-failure: true
@@ -54,4 +58,4 @@ runs:
         cache-directories: ~/.cargo/.rusty_v8
     - if: inputs.v8-profile != ''
       shell: bash
-      run: bash .github/scripts/v8-archive.sh "target/${{ inputs.v8-profile }}"
+      run: bash .github/scripts/v8-archive.sh restore "target/${{ inputs.v8-profile }}"

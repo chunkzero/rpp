@@ -101,10 +101,15 @@ mod tests {
     }
 
     fn decode_png(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
-        let mut decoder = png::Decoder::new(bytes);
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
         decoder.set_transformations(png::Transformations::EXPAND);
         let mut reader = decoder.read_info().expect("output must decode as PNG");
-        let mut out = vec![0; reader.output_buffer_size()];
+        let mut out = vec![
+            0;
+            reader
+                .output_buffer_size()
+                .expect("frame size fits in memory")
+        ];
         let info = reader.next_frame(&mut out).expect("decode frame");
         assert_eq!(info.color_type, png::ColorType::Rgba);
         assert_eq!(info.bit_depth, png::BitDepth::Eight);

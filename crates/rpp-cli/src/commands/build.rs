@@ -16,6 +16,9 @@ use crate::ui;
 
 mod release;
 
+/// How many missing references one build lists before summarizing the rest.
+pub(super) const MISSING_REFERENCES_SHOWN: usize = 20;
+
 /// Arguments for `rpp build`.
 #[derive(Debug, Clone, Default, Args)]
 pub struct BuildArgs {
@@ -121,6 +124,16 @@ fn report_build(result: &BuildResult) {
             "{} external written, {} external removed",
             result.changes.external.written.len(),
             result.changes.external.removed.len()
+        ));
+    }
+    let missing = &result.missing_references;
+    for reference in missing.iter().take(MISSING_REFERENCES_SHOWN) {
+        ui::warn(reference);
+    }
+    if missing.len() > MISSING_REFERENCES_SHOWN {
+        ui::warn(format!(
+            "{} more missing models or textures",
+            missing.len() - MISSING_REFERENCES_SHOWN
         ));
     }
 }

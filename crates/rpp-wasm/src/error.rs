@@ -52,14 +52,44 @@ pub enum Error {
     /// An exported function could not be found.
     #[error("component export `{0}` was not found")]
     MissingExport(String),
+    /// The export has an `async` WIT type, which needs an async host.
+    #[error("component export `{0}` is an async function, which rpp cannot call")]
+    AsyncExport(String),
     /// A dynamic value did not match its WIT type.
     #[error("component value error: {0}")]
     Value(String),
     /// A guest call trapped.
-    #[error("guest trapped: {0}")]
+    #[error("guest trapped: {}", trap_message(.0))]
     Trap(#[source] wasmtime::Error),
+    /// The guest failed after the host denied a memory allocation.
+    #[error(
+        "linear memory growth beyond the {limit}-byte limit was denied during this call ({})",
+        .source.root_cause()
+    )]
+    MemoryGrowthDenied {
+        /// Maximum linear memory in bytes.
+        limit: usize,
+        /// The failure observed after the denial.
+        #[source]
+        source: wasmtime::Error,
+    },
+    /// The guest failed after the host denied growing a table.
+    #[error(
+        "table growth beyond the fixed {limit}-element limit was denied during this call ({})",
+        .source.root_cause()
+    )]
+    TableGrowthDenied {
+        /// Maximum elements in one table.
+        limit: usize,
+        /// The failure observed after the denial.
+        #[source]
+        source: wasmtime::Error,
+    },
+    /// Copying guest data to the host exceeded the budget derived from this memory limit in bytes.
+    #[error("the call copied more data to the host than the {0}-byte memory limit allows")]
+    HostcallFuel(usize),
     /// A guest call exceeded its deadline.
-    #[error("guest call timed out after {0:?}")]
+    #[error("execution deadline of {0:?} exceeded")]
     Timeout(std::time::Duration),
     /// Configuring a WASI preopen failed.
     #[error("failed to configure WASI directory {path}: {source}")]
@@ -70,4 +100,14 @@ pub enum Error {
         #[source]
         source: wasmtime::Error,
     },
+}
+
+/// The cause of a trap, then Wasmtime's context, which holds the guest backtrace.
+fn trap_message(error: &wasmtime::Error) -> String {
+    let (cause, context) = (error.root_cause().to_string(), error.to_string());
+    if cause == context {
+        cause
+    } else {
+        format!("{cause}\n{context}")
+    }
 }

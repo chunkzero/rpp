@@ -74,9 +74,15 @@ export interface GeneratorContext<Options = unknown> extends HookContext<Options
    * Add or replace `path` inside a pack overlay for the inclusive `format` range, e.g.
    * `emitOverlay({ min: 46, max: 54 }, "assets/minecraft/shaders/core/x.vsh", source)`.
    * rpp names the overlay directory and lists it in `pack.mcmeta` after the generators run.
-   * The range is clipped to `pack.format`; a range entirely outside it emits nothing.
+   * Leave out `max` for "`min` and newer". The range is clipped to `pack.format`; a range
+   * entirely outside it emits nothing. Where a plugin's ranges overlap, the range it first
+   * emitted into last wins.
    */
-  emitOverlay(format: Pack["format"], path: string, contents: Uint8Array | string): void;
+  emitOverlay(
+    format: { readonly min: number; readonly max?: number },
+    path: string,
+    contents: Uint8Array | string,
+  ): void;
   /** Remove an output file. */
   remove(path: string): void;
   /** Write a file under a configured named output root outside the pack. */

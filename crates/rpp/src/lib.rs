@@ -20,5 +20,11 @@ mod util;
 
 pub use error::{Error, Result};
 
+/// The running rpp version: the published version in release builds, else the crate version.
+pub const VERSION: &str = match option_env!("RPP_RELEASE_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Where the legacy-configuration and Lua-plugin migration steps are documented.
 pub const MIGRATION_GUIDE: &str = "https://github.com/chunkzero/rpp/blob/main/docs/MIGRATING.md";

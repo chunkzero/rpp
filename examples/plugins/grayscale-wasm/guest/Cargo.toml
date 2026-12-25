@@ -8,8 +8,8 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-png = "0.17"
-wit-bindgen = "0.46"
+png = "0.18"
+wit-bindgen = "0.64.1"
 
 [profile.release]
 opt-level = "s"

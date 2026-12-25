@@ -1,0 +1,56 @@
+version: 2
+
+updates:
+  - package-ecosystem: cargo
+    directories:
+      - /
+      - /crates/rpp-cli/tests/fixtures/js-component
+      - /crates/rpp-cli/tests/fixtures/window-host-component
+      - /crates/rpp-wasm/tests/fixtures/math-component
+      - /examples/plugins/grayscale-wasm/guest
+    schedule:
+      interval: monthly
+    ignore:
+      # bincode 3.0.0 only contains a compile_error!.
+      - dependency-name: bincode
+        versions: [">=3"]
+      # Wasmtime, deno_core and notify use the older lines; moving first ships two copies.
+      - dependency-name: sha1
+        versions: [">=0.11"]
+      - dependency-name: sha2
+        versions: [">=0.11"]
+      - dependency-name: parking_lot
+        versions: [">=0.13"]
+      - dependency-name: walkdir
+        versions: [">=3"]
+    # Each of the first three groups must move in lockstep. Dependencies match the first group.
+    groups:
+      rolldown-oxc:
+        patterns: ["rolldown*", "oxc*"]
+      deno:
+        patterns: ["deno_*"]
+      wasmtime-wit:
+        patterns: ["wasmtime*", "wit-*"]
+      cargo:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gradle
+    directory: /integrations/jvm
+    schedule:
+      interval: monthly
+    ignore:
+      # Its version names a Minecraft version, which is chosen by hand to match other projects.
+      - dependency-name: net.minestom:minestom
+    groups:
+      gradle:
+        patterns: ["*"]

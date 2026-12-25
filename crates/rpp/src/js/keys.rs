@@ -11,9 +11,9 @@ use crate::error::{Error, Result};
 use crate::manifest::PluginManifest;
 use crate::util::hash::HashWriter;
 
-/// The key of cached processor results: the rpp version, every bundled file outside `source`,
-/// the manifest, component binaries (by the digest they were compiled from when loaded),
-/// `options` (already [`canonical_options`]) and host access.
+/// The key of cached processor results: the rpp and engine versions, every bundled file outside
+/// `source`, the manifest, component binaries (by the digest they were compiled from when
+/// loaded), `options` (already [`canonical_options`]) and host access.
 pub(super) fn processor_key(
     root: &Path,
     manifest: &PluginManifest,
@@ -27,6 +27,7 @@ pub(super) fn processor_key(
 
     writer.write_str("rpp.js.processor.v1");
     writer.write_str(env!("CARGO_PKG_VERSION"));
+    writer.write_str(rpp_js::ENGINE_VERSION);
     writer.write_str("inputs");
     for (input, hash) in bundle
         .input_hashes
@@ -73,12 +74,12 @@ pub(super) fn cache_key(processor_key: u64, bundle: &Bundle) -> u64 {
     writer.finish()
 }
 
-/// The key of a cached `describe` result: the generator key plus the runtime and component
-/// limits it ran under.
-pub(super) fn describe_key(cache_key: u64, limits: Limits, wasm: &WasmConfig) -> u64 {
+/// The key of a cached `describe` result: the processor key plus the runtime and component
+/// limits it ran under. Like processors, it ignores the discovered modules.
+pub(super) fn describe_key(processor_key: u64, limits: Limits, wasm: &WasmConfig) -> u64 {
     let mut writer = HashWriter::new();
-    writer.write_str("rpp.js.describe.v1");
-    writer.write_u64(cache_key);
+    writer.write_str("rpp.js.describe.v2");
+    writer.write_u64(processor_key);
     writer.write_u64(limits.heap_bytes as u64);
     writer.write_u64(u64::try_from(limits.time.as_nanos()).unwrap_or(u64::MAX));
     writer.write_u64(u64::from(wasm.memory_limit_mb));

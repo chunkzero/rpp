@@ -107,6 +107,11 @@ impl WasmEngine {
     pub fn new(limits: Limits, cache_dir: Option<&Path>) -> Result<Self> {
         let mut config = Config::new();
         config.wasm_component_model(true);
+        // The store limiter does not cover shared memories. Wasmtime already refuses to create
+        // them by default; without the proposal such components fail to load instead.
+        config.wasm_threads(false);
+        // The component value bridge does not support WIT maps.
+        config.wasm_component_model_map(false);
         config.epoch_interruption(true);
         let engine = Engine::new(&config).map_err(Error::Engine)?;
         let artifacts = cache_dir
@@ -169,7 +174,7 @@ impl WasmEngine {
     pub(crate) fn new_store(&self, permissions: Permissions) -> Result<Store<StoreData>> {
         let data = StoreData::new(permissions, self.limits.memory_bytes)?;
         let mut store = Store::new(&self.engine, data);
-        store.limiter(|data| &mut data.limits);
+        store.limiter(|data| data);
         store.epoch_deadline_trap();
         store.set_epoch_deadline(self.limits.epoch_ticks());
         // Hostcall fuel counts the host bytes allocated when lifting one call's results, and a
@@ -357,6 +362,32 @@ mod tests {
         std::fs::write(&wasm, "(component (core module))").unwrap();
         assert_eq!(engine(&cache).component(&wasm).unwrap().2, Origin::Compiled);
         assert_eq!(artifacts(&cache).len(), 2);
+    }
+
+    #[test]
+    fn shared_memories_fail_to_load() {
+        let engine = WasmEngine::new(Limits::default(), None).unwrap();
+        let wasm = "(component (core module (memory 1 2 shared)))";
+        assert!(Component::new(&engine.engine, wasm).is_err());
+    }
+
+    #[test]
+    fn incompatible_artifacts_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let wasm = dir.path().join("c.wat");
+        std::fs::write(&wasm, "(component)").unwrap();
+        let cache = dir.path().join("cache");
+        let first = engine(&cache);
+        let (_, digest, _) = first.component(&wasm).unwrap();
+        let mut config = first.engine.config().clone();
+        config
+            .module_version(wasmtime::ModuleVersionStrategy::Custom("other".into()))
+            .unwrap();
+        let other = Engine::new(&config).unwrap();
+        let [path] = artifacts(&cache).try_into().unwrap();
+        assert_ne!(path, Artifacts::new(&cache, &other).unwrap().path(&digest));
+        assert!(Artifacts::load(&first.engine, &path).is_some());
+        assert!(Artifacts::load(&other, &path).is_none());
     }
 
     #[test]

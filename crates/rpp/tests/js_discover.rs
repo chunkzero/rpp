@@ -98,6 +98,22 @@ fn new_matching_file_is_discovered_without_config_change() {
 }
 
 #[test]
+fn edited_module_that_throws_fails_the_build() {
+    let project = Project::new(PLUGIN);
+    project.write("src/shop/window/window.ts", &window("Shop"));
+    project.found().unwrap();
+
+    project.write(
+        "src/shop/window/window.ts",
+        "export const title = \"Shop\";\nthrow new Error(\"broken window\");\n",
+    );
+    let error = project.found().unwrap_err().to_string();
+    assert!(error.contains("shop-ui"), "{error}");
+    assert!(error.contains("broken window"), "{error}");
+    assert!(error.contains("window.ts"), "{error}");
+}
+
+#[test]
 fn exposes_path_and_namespace() {
     let project = Project::new(PLUGIN);
     project.write("src/shop/window/main/window.ts", &window("Main"));

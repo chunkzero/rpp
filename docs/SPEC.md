@@ -142,7 +142,7 @@ clients. Overlay entries all get `formats` when any overlay starts below 65, and
 `ctx.pack = { name, description, format: { min, max } }`.
 
 Generators can also emit into overlays of their own with `ctx.emitOverlay` (§4). Their entries
-come first in `overlays.entries`, in plugin order and then by range, followed by `pack.overlays`.
+come first in `overlays.entries`, in plugin order and then by first emit, followed by `pack.overlays`.
 Minecraft applies entries in list order and later entries take precedence, so the configured
 overlays override plugin overlays. The `formats` rule above covers both kinds.
 
@@ -312,8 +312,10 @@ export default definePlugin<{ pretty?: boolean }>({
   `remove(path)`, and `emitOutput(root, path, contents)`
   (write into a root declared in the plugin's `outputs`). Contents are `Uint8Array | string`.
   Reads are tracked for incremental rebuilds.
-- `emitOverlay({ min, max }, path, contents)` writes `path` (relative to the overlay root) into
+- `emitOverlay({ min, max? }, path, contents)` writes `path` (relative to the overlay root) into
   the overlay directory `<plugin>_<min>-<max>`, named from the requested inclusive range.
+  Without `max` the range has no upper bound and the directory is `<plugin>_<min>-max`. Where a
+  plugin's ranges overlap, the one it first emitted into last wins.
   An inverted range or a bound below 1 throws. The range written to `pack.mcmeta` is clipped to
   `pack.format`; a range entirely outside it emits nothing and logs at debug level, so a plugin
   can emit every band it knows. Only overlays that still hold files after the generator phase
@@ -364,7 +366,8 @@ stderr }`. Requires `security: "trusted"` with the program in `permissions.proce
   worker via `PluginFactory::instantiate`.
 - Generators and lifecycle hooks run on a single dedicated instance (main thread).
 - A TypeScript plugin has two keys. `processor_key` (chains, `compile_processors`) is xxh3 over
-  the rpp version, manifest, component binaries, canonical options, host-access policy and the
+  the rpp version, `rpp_js::ENGINE_VERSION` (pinned Rolldown, oxc and `deno_core` versions),
+  manifest, component binaries, canonical options, host-access policy and the
   content of every bundled file outside the source directory (the plugin package).
   `cache_key` (generators) adds the bundled code, which contains the discovered module list and
   the source helpers they import. Adding, removing or editing a discovered module therefore
@@ -372,15 +375,17 @@ stderr }`. Requires `security: "trusted"` with the program in `permissions.proce
   `ctx.discovered()` (it throws), and top-level side effects of discovered modules are not
   tracked for processors.
 - TypeScript bundles are cached at `.rpp/cache/bundles/<xxh3-hex of plugin id>.bin` (bincode),
-  keyed by the bundler request (rpp version, root, virtual modules including the discovered
-  list, packages) and the content hash of every file the bundle read. A corrupt or stale entry
+  keyed by the bundler request (rpp version, `rpp_js::ENGINE_VERSION`, root, virtual modules
+  including the discovered list, packages) and the content hash of every file the bundle read. A corrupt or stale entry
   is a miss. A new file that changes import resolution without touching a recorded input needs
   `rpp clean`.
 - The load-time `describe` result of a plugin without permissions is cached at
-  `.rpp/cache/describe/<xxh3-hex of plugin id>.bin` (bincode), keyed by `cache_key`,
+  `.rpp/cache/describe/<xxh3-hex of plugin id>.bin` (bincode), keyed by `processor_key`,
   `build.limits` and `build.wasm`. `describe` receives no options, runs on the fixed module clock
   and can make only deterministic host calls, so its result follows from those inputs. A hit skips
-  evaluating the bundle at load time; a corrupt or stale entry is a miss.
+  evaluating the bundle at load time; a corrupt or stale entry is a miss. As with processors, top-level
+  side effects of discovered modules are not tracked, so one that throws after a hit fails the first
+  generator or hook that loads the bundle instead.
 
 ## 5. WASM component system (`crates/rpp-wasm`)
 
@@ -472,7 +477,10 @@ Projects declare the plugins they use in `rpp.json` and configure them in `rpp.c
   `rpp` range, and `yanked`. `index.json` lists every plugin's `name`, `description`,
   `repository` and `latest` version for search.
 - Resolution picks the newest non-yanked version matching the range whose `rpp` range
-  accepts the running rpp version, ignoring rpp's pre-release suffix.
+  accepts the running rpp version. A range naming a pre-release of the same release and channel,
+  such as `>=0.1.0-nightly.20261008133812`, compares full versions. Otherwise rpp's pre-release
+  suffix is ignored, so source builds satisfy nightly ranges. A plugin manifest's `rpp` range
+  follows the same rule at load time.
 - Archives are plugin archives (§9) of at most 128 MiB, including `rpp.json`. They are
   verified against `sha256`, unpacked by `rpp-archive` into a temporary sibling directory
   that is renamed to `<cache>/registry/<name>/<version>-<hash>/`
@@ -571,6 +579,13 @@ exposes what changed (paths written/removed) so dev-server can broadcast minimal
 reloads and `rpp build` can keep an unchanged release archive. `generated` counts generator executions,
 not individual emitted files. External written/removed paths are reported separately.
 `output_digest` is an xxh3 over the final output paths and their content hashes.
+
+After generators run, the engine checks the final pack for references it can't satisfy: model
+parents, textures and overrides, and the models used by blockstates and item definitions. A target
+counts as present in the pack root or in any overlay, and textures also resolve through the pack's
+atlas sources. `minecraft` references are not checked, since vanilla may provide them. Findings are
+warnings, not errors, because a server can load another pack that provides the target. The
+references of each file are kept in `.rpp/cache/references.bin` by content hash.
 
 ## 8. Squash (`crates/rpp-squash`)
 

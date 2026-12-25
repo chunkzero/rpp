@@ -136,7 +136,8 @@ pub trait GeneratorHost {
     /// Add or overwrite an output file.
     fn emit(&mut self, path: &str, contents: Vec<u8>);
     /// Add or overwrite `path` inside a pack overlay that applies to the inclusive `format`
-    /// range. The engine names the overlay directory and lists it in `pack.mcmeta`.
+    /// range, where `u32::MAX` means no upper bound. Ranges first emitted into later take
+    /// precedence. The engine names the overlay directory and lists it in `pack.mcmeta`.
     fn emit_overlay(&mut self, format: FormatRange, path: &str, contents: Vec<u8>);
     /// Drop an output file.
     fn remove(&mut self, path: &str);

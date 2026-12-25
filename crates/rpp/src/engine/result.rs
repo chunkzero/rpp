@@ -43,4 +43,7 @@ pub struct BuildResult {
     /// xxh3 over every pack output path and its content hash, in path order. It
     /// identifies the engine's logical output set, not the files on disk.
     pub output_digest: u64,
+    /// One message per pack file and model or texture it uses that the pack doesn't contain.
+    /// `minecraft` references are not checked.
+    pub missing_references: Vec<String>,
 }
