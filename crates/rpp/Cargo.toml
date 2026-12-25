@@ -16,7 +16,7 @@ serde_json.workspace = true
 serde_path_to_error.workspace = true
 tempfile.workspace = true
 twox-hash = { version = "2.1.2", default-features = false, features = ["std", "xxhash3_64"] }
-parking_lot = "0.12.5"
+parking_lot = "0.13.0"
 crossbeam-channel = "0.5.15"
 
 ignore = "0.4.25"
