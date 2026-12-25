@@ -93,7 +93,7 @@ fn codegen_ignores_project_rpp_json() {
 }
 
 fn component_wasm() -> Vec<u8> {
-    use wit_component::{ComponentEncoder, StringEncoding};
+    use wit_component::{ComponentEncoder, IndexType, StringEncoding};
     use wit_parser::{ManglingAndAbi, Resolve};
 
     let mut resolve = Resolve::default();
@@ -104,9 +104,16 @@ fn component_wasm() -> Vec<u8> {
         )
         .unwrap();
     let world = resolve.select_world(&[package], None).unwrap();
-    let mut module = wit_component::dummy_module(&resolve, world, ManglingAndAbi::Standard32);
-    wit_component::embed_component_metadata(&mut module, &resolve, world, StringEncoding::UTF8)
-        .unwrap();
+    let mut module =
+        wit_component::dummy_module(&resolve, world, ManglingAndAbi::Standard32, IndexType::I32);
+    wit_component::embed_component_metadata(
+        &mut module,
+        &resolve,
+        world,
+        StringEncoding::UTF8,
+        false,
+    )
+    .unwrap();
     ComponentEncoder::default()
         .module(&module)
         .unwrap()
