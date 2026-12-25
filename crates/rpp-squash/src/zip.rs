@@ -3,13 +3,15 @@
 use std::fs;
 use std::io::{Cursor, Seek, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rayon::prelude::*;
+use twox_hash::XxHash3_64;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::error::{Error, Result};
-use crate::optimize::{build_glob_set, optimize, Outcome, SquashReport};
+use crate::optimize::{build_glob_set, optimize, EntrySources, Outcome, SquashReport};
 use crate::options::SquashOptions;
 use crate::walk::{walk_files, WalkedFile};
 
@@ -46,10 +48,20 @@ const BATCH_BYTES: u64 = 32 * 1024 * 1024;
 /// inside `dir`, it and any staging files beside it are excluded from the archive;
 /// paths are compared canonically, so `..` components and symlinks do not matter.
 ///
+/// `previous` holds the [`SquashReport::sources`] of the run that wrote the archive now at
+/// `zip_path`, with the same `json` and `png` options, or is empty. Files whose contents
+/// still match are copied from that archive instead of being optimized again, which gives
+/// the same archive as a full run.
+///
 /// The archive layout is deterministic, see [`zip_to_vec`]. Recoverable per-file
 /// problems (invalid JSON, PNG failures) are reported as warnings in the returned
 /// [`SquashReport`]; hard I/O failures abort with an [`Error`].
-pub fn squash_zip(dir: &Path, zip_path: &Path, opts: &SquashOptions) -> Result<SquashReport> {
+pub fn squash_zip(
+    dir: &Path,
+    zip_path: &Path,
+    opts: &SquashOptions,
+    previous: &EntrySources,
+) -> Result<SquashReport> {
     let strip = build_glob_set(&opts.strip)?;
     let (parent, destination) = canonical_destination(zip_path)?;
     let dir = dir.canonicalize().map_err(|err| Error::io(dir, err))?;
@@ -64,9 +76,21 @@ pub fn squash_zip(dir: &Path, zip_path: &Path, opts: &SquashOptions) -> Result<S
         .tempfile_in(&parent)
         .map_err(|err| Error::io(&parent, err))?;
 
-    let (_, mut report) = write_archive(&kept, tmp.as_file_mut(), zip_path, |file| {
-        optimize(file, opts)
-    })?;
+    let archive = open_previous(zip_path, previous);
+    let prepare = |file: &WalkedFile| {
+        let contents = read(file)?;
+        let source = XxHash3_64::oneshot(&contents);
+        if previous.get(&file.rel) == Some(&source) {
+            if let Some((index, size)) = archive.as_ref().and_then(|zip| entry(zip, &file.rel)) {
+                let outcome = Outcome::new(source, contents.len() as u64, size);
+                return Ok((Contents::Archived(index), outcome));
+            }
+        }
+        let (contents, outcome) = optimize(&file.rel, contents, source, opts);
+        Ok((Contents::Bytes(contents), outcome))
+    };
+    let (_, mut report) =
+        write_archive(&kept, tmp.as_file_mut(), zip_path, archive.clone(), prepare)?;
     report.files_stripped = stripped.len();
     tmp.as_file()
         .sync_all()
@@ -94,12 +118,47 @@ pub fn zip_to_vec(dir: &Path, release_zip: Option<&Path>) -> Result<Vec<u8>> {
         .map(|zip_path| canonical_destination(zip_path).map(|(_, destination)| destination))
         .transpose()?;
     let entries = archive_entries(&dir, exclude.as_deref())?;
-    let read = |file: &WalkedFile| {
-        let contents = fs::read(&file.abs).map_err(|err| Error::io(&file.abs, err))?;
-        Ok((contents, Outcome::default()))
-    };
-    let (cursor, _) = write_archive(&entries, Cursor::new(Vec::new()), &dir, read)?;
+    let prepare = |file: &WalkedFile| Ok((Contents::Bytes(read(file)?), Outcome::default()));
+    let (cursor, _) = write_archive(&entries, Cursor::new(Vec::new()), &dir, None, prepare)?;
     Ok(cursor.into_inner())
+}
+
+fn read(file: &WalkedFile) -> Result<Vec<u8>> {
+    fs::read(&file.abs).map_err(|err| Error::io(&file.abs, err))
+}
+
+/// An archive held in memory, cheap to clone.
+type PreviousArchive = ZipArchive<Cursor<Arc<[u8]>>>;
+
+/// The archive to reuse entries from, or `None` when there is nothing to reuse.
+fn open_previous(zip_path: &Path, sources: &EntrySources) -> Option<PreviousArchive> {
+    if sources.is_empty() {
+        return None;
+    }
+    let bytes = fs::read(zip_path).ok()?;
+    ZipArchive::new(Cursor::new(bytes.into())).ok()
+}
+
+/// The index and uncompressed size of the entry `name`.
+fn entry(archive: &PreviousArchive, name: &str) -> Option<(usize, u64)> {
+    let index = archive.index_for_name(name)?;
+    let size = archive.clone().by_index_raw(index).ok()?.size();
+    Some((index, size))
+}
+
+/// What to archive for a file.
+enum Contents {
+    Bytes(Vec<u8>),
+    /// The entry at this index of the previous archive.
+    Archived(usize),
+}
+
+/// An entry ready to be copied into the archive.
+enum Prepared {
+    /// A single-entry archive.
+    Deflated(Vec<u8>),
+    /// The entry at this index of the previous archive.
+    Archived(usize),
 }
 
 /// The canonical parent directory of `zip_path` and the canonical path of the
@@ -155,16 +214,17 @@ fn is_staging_name(name: &str) -> bool {
 /// Write `entries` as a zip archive into `sink`, archiving the contents `prepare`
 /// returns for each. Batches are prepared and deflated in parallel while the
 /// previous batch is copied into the archive in order. `label` names the archive
-/// in errors.
+/// in errors; `previous` is the archive [`Contents::Archived`] refers to.
 fn write_archive<W, F>(
     entries: &[WalkedFile],
     sink: W,
     label: &Path,
+    mut previous: Option<PreviousArchive>,
     prepare: F,
 ) -> Result<(W, SquashReport)>
 where
     W: Write + Seek + Send,
-    F: Fn(&WalkedFile) -> Result<(Vec<u8>, Outcome)> + Sync,
+    F: Fn(&WalkedFile) -> Result<(Contents, Outcome)> + Sync,
 {
     let zip_err = |source| Error::Zip {
         path: label.to_path_buf(),
@@ -172,21 +232,32 @@ where
     };
     let deflate = |file: &WalkedFile| {
         let (contents, outcome) = prepare(file)?;
-        let entry = deflate_entry(&file.rel, &contents).map_err(zip_err)?;
-        Ok((entry, outcome))
+        let entry = match contents {
+            Contents::Bytes(contents) => {
+                Prepared::Deflated(deflate_entry(&file.rel, &contents).map_err(zip_err)?)
+            }
+            Contents::Archived(index) => Prepared::Archived(index),
+        };
+        Ok((file.rel.clone(), entry, outcome))
     };
     let prepare_batch =
         |batch: &[WalkedFile]| -> Vec<Result<_>> { batch.par_iter().map(deflate).collect() };
 
     let mut writer = ZipWriter::new(sink);
     let mut report = SquashReport::default();
-    let mut write_batch = |prepared: Vec<Result<(Vec<u8>, Outcome)>>| {
+    let mut write_batch = |prepared: Vec<Result<(String, Prepared, Outcome)>>| {
         for prepared in prepared {
-            let (entry, outcome) = prepared?;
-            report.record(outcome);
-            let mut entry = ZipArchive::new(Cursor::new(entry)).map_err(zip_err)?;
-            let file = entry.by_index_raw(0).map_err(zip_err)?;
-            writer.raw_copy_file(file).map_err(zip_err)?;
+            let (path, entry, outcome) = prepared?;
+            report.record(path, outcome);
+            match (entry, &mut previous) {
+                (Prepared::Archived(index), Some(archive)) => archive
+                    .by_index_raw(index)
+                    .and_then(|file| writer.raw_copy_file(file)),
+                (Prepared::Archived(_), None) => Err(zip::result::ZipError::FileNotFound),
+                (Prepared::Deflated(entry), _) => ZipArchive::new(Cursor::new(entry))
+                    .and_then(|mut entry| writer.raw_copy_file(entry.by_index_raw(0)?)),
+            }
+            .map_err(zip_err)?;
         }
         Ok::<_, Error>(())
     };
@@ -255,7 +326,13 @@ mod tests {
     use crate::options::PngLevel;
 
     fn write_zip(dir: &Path, zip_path: &Path) -> Result<()> {
-        squash_zip(dir, zip_path, &SquashOptions::default()).map(drop)
+        squash_zip(
+            dir,
+            zip_path,
+            &SquashOptions::default(),
+            &EntrySources::new(),
+        )
+        .map(drop)
     }
 
     fn pack_dir() -> tempfile::TempDir {
@@ -522,7 +599,7 @@ mod tests {
                 strip: vec!["**/*.psd".into()],
                 ..SquashOptions::default()
             };
-            let report = squash_zip(root, &path, &opts).unwrap();
+            let report = squash_zip(root, &path, &opts, &EntrySources::new()).unwrap();
             assert_eq!(fs::read(&path).unwrap(), reference_archive(root, &opts));
             assert_eq!(report.files_stripped, 1);
             assert_eq!(
@@ -531,6 +608,56 @@ mod tests {
             );
             assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
         }
+    }
+
+    #[test]
+    fn reusing_entries_gives_the_same_archive_as_a_full_run() {
+        let input = pack_dir();
+        let root = input.path();
+        fs::write(root.join("a.json"), "{ \"a\": 1 }").unwrap();
+        fs::write(root.join("b.json"), "{ \"b\": 1 }").unwrap();
+        fs::write(root.join("broken.json"), "{ nope").unwrap();
+        fs::write(root.join("removed.txt"), "removed").unwrap();
+        fs::write(root.join("t.png"), make_png()).unwrap();
+        let path = root.join("pack.zip");
+        let opts = SquashOptions {
+            png: PngLevel::Fast,
+            ..SquashOptions::default()
+        };
+        let first = squash_zip(root, &path, &opts, &EntrySources::new()).unwrap();
+
+        fs::write(root.join("b.json"), "{ \"b\": 2 }").unwrap();
+        fs::write(root.join("added.json"), "{ \"c\": 1 }").unwrap();
+        fs::remove_file(root.join("removed.txt")).unwrap();
+        let reused = squash_zip(root, &path, &opts, &first.sources).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), reference_archive(root, &opts));
+        let full = squash_zip(root, &path, &opts, &EntrySources::new()).unwrap();
+        assert_eq!(reused, full);
+        assert_eq!(reused.warnings.len(), 1, "{:?}", reused.warnings);
+    }
+
+    #[test]
+    fn only_files_with_matching_sources_are_copied_from_the_previous_archive() {
+        let input = pack_dir();
+        let root = input.path();
+        let path = root.join("pack.zip");
+        for name in ["matching.txt", "changed.txt"] {
+            fs::write(root.join(name), "old").unwrap();
+        }
+        write_zip(root, &path).unwrap();
+        for name in ["matching.txt", "changed.txt"] {
+            fs::write(root.join(name), "new").unwrap();
+        }
+        let sources = EntrySources::from([
+            ("matching.txt".into(), XxHash3_64::oneshot(b"new")),
+            ("changed.txt".into(), XxHash3_64::oneshot(b"old")),
+        ]);
+        squash_zip(root, &path, &SquashOptions::default(), &sources).unwrap();
+
+        let mut archive = ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+        let mut read = |name| std::io::read_to_string(archive.by_name(name).unwrap()).unwrap();
+        assert_eq!(read("matching.txt"), "old");
+        assert_eq!(read("changed.txt"), "new");
     }
 
     #[test]

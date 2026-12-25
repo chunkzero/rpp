@@ -13,6 +13,10 @@ use tokio::sync::mpsc;
 
 use crate::project::Project;
 
+/// How long a path must be quiet before its change is reported. Changes that arrive during a
+/// rebuild are batched anyway, so this only has to cover a single save.
+const DEBOUNCE: Duration = Duration::from_millis(50);
+
 /// What kind of change a filesystem event represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ChangeKind {
@@ -135,8 +139,8 @@ pub fn spawn_watcher(
             }
         }
     };
-    let mut debouncer = new_debouncer(Duration::from_millis(150), None, handler)
-        .context("creating filesystem watcher")?;
+    let mut debouncer =
+        new_debouncer(DEBOUNCE, None, handler).context("creating filesystem watcher")?;
 
     debouncer
         .watch(&source_dir, RecursiveMode::Recursive)

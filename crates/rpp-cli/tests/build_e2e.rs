@@ -221,6 +221,13 @@ fn unchanged_release_archive_is_reused() {
         ),
         r#"{"edited":true}"#
     );
+    let incremental = std::fs::read(&zip).unwrap();
+    assert!(build_rewrites_zip(root, &["--no-cache"]));
+    assert_eq!(
+        std::fs::read(&zip).unwrap(),
+        incremental,
+        "reused entries match a full build"
+    );
 }
 
 #[test]

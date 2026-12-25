@@ -23,7 +23,7 @@
 //!     ..Default::default()
 //! };
 //!
-//! let report = squash_zip(Path::new("dist"), Path::new("pack.zip"), &opts)?;
+//! let report = squash_zip(Path::new("dist"), Path::new("pack.zip"), &opts, &Default::default())?;
 //! println!("optimized {} files", report.files_optimized);
 //! # Ok::<(), rpp_squash::Error>(())
 //! ```
@@ -37,7 +37,7 @@ mod walk;
 mod zip;
 
 pub use error::{Error, Result};
-pub use optimize::SquashReport;
+pub use optimize::{EntrySources, SquashReport};
 pub use options::{PngLevel, SquashOptions};
 pub use packsquash::run_packsquash;
 pub use zip::{squash_zip, zip_to_vec};
