@@ -19,6 +19,8 @@ pub use schema::{
     SquashConfig, SquashEngine, WasmConfig,
 };
 
+pub(crate) use validate::{is_overlay_directory, validate_format};
+
 impl Config {
     /// A config with default settings, the given pack name, and a single pack format.
     pub fn new(name: impl Into<String>, format: u32) -> Self {

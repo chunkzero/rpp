@@ -95,6 +95,32 @@ impl OutputSet {
         self.files.insert(path.to_string(), content);
     }
 
+    /// Replace the contents of `path` if the config still owns it; otherwise return a
+    /// description of its owner.
+    pub(super) fn replace_config(
+        &mut self,
+        path: &str,
+        content: OutputContent,
+    ) -> std::result::Result<(), String> {
+        match self.owners.get(path) {
+            Some(Owner::Config) => {
+                self.files.insert(path.to_string(), content);
+                Ok(())
+            }
+            Some(owner) => Err(owner.describe()),
+            None => Err("a generator removal".into()),
+        }
+    }
+
+    /// Whether any output path lies inside the directory `dir`.
+    pub(super) fn has_files_under(&self, dir: &str) -> bool {
+        let prefix = format!("{dir}/");
+        self.files
+            .range(prefix.clone()..)
+            .next()
+            .is_some_and(|(path, _)| path.starts_with(&prefix))
+    }
+
     /// Add `path` as an output of the processor chain of `source`.
     ///
     /// Each path may be produced by only one source file.

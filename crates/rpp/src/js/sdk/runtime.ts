@@ -178,6 +178,10 @@ export async function generate(): Promise<null> {
     emit(path, contents) {
       __rpp.call("emit", { path }, toBytes(contents));
     },
+    emitOverlay(format, path, contents) {
+      const { min, max } = format;
+      __rpp.call("emit_overlay", { format: { min, max }, path }, toBytes(contents));
+    },
     remove(path) {
       __rpp.call("remove", { path });
     },

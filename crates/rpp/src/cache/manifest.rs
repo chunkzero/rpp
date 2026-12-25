@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::util::versioned::{self, Versioned};
 
 /// Current on-disk manifest format version. Bumping forces a full rebuild.
-pub(crate) const MANIFEST_VERSION: u32 = 3;
+pub(crate) const MANIFEST_VERSION: u32 = 4;
 
 /// A file fingerprint used for fast change detection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +78,20 @@ pub(crate) struct GeneratorEntry {
     pub(crate) read_set: Vec<ReadRecord>,
     /// Ordered output mutations produced by the generator.
     pub(crate) mutations: Vec<GeneratorMutation>,
+    /// Overlays the generator emitted into, in first-emit order. Their files are `Emit`
+    /// mutations under the overlay directory.
+    pub(crate) overlays: Vec<OverlayRecord>,
+}
+
+/// A pack overlay a generator emitted into, with its format range clipped to the pack's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct OverlayRecord {
+    /// Overlay directory at the pack root.
+    pub(crate) directory: String,
+    /// Lowest format the overlay applies to.
+    pub(crate) min: u32,
+    /// Highest format the overlay applies to.
+    pub(crate) max: u32,
 }
 
 /// One cached generator mutation, replayed in declaration order.

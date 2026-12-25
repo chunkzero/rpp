@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::config::FormatRange;
 use crate::error::Result;
 
 /// A file flowing through the pipeline.
@@ -134,6 +135,10 @@ pub trait GeneratorHost {
     fn read_source(&mut self, path: &str) -> Option<Vec<u8>>;
     /// Add or overwrite an output file.
     fn emit(&mut self, path: &str, contents: Vec<u8>);
+    /// Add or overwrite `path` inside a pack overlay that applies to the inclusive `format`
+    /// range, where `u32::MAX` means no upper bound. Ranges first emitted into later take
+    /// precedence. The engine names the overlay directory and lists it in `pack.mcmeta`.
+    fn emit_overlay(&mut self, format: FormatRange, path: &str, contents: Vec<u8>);
     /// Drop an output file.
     fn remove(&mut self, path: &str);
     /// Emit a non-pack artifact into a configured named output root.

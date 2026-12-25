@@ -13,6 +13,7 @@ use super::component::Components;
 use super::hash;
 use super::process::{self, ProcessRequest};
 use super::toml_json::{json_to_toml, toml_to_json};
+use crate::config::{validate_format, FormatRange};
 use crate::model::GeneratorHost;
 use crate::util::glob;
 use crate::util::path::validate_relative;
@@ -61,6 +62,18 @@ struct PathArgs {
 struct OutputArgs {
     root: String,
     path: String,
+}
+
+#[derive(Deserialize)]
+struct OverlayArgs {
+    format: FormatArgs,
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct FormatArgs {
+    min: u32,
+    max: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -234,6 +247,18 @@ impl JsHost<'_> {
                 }
                 null()
             }
+            "emit_overlay" => {
+                let args: OverlayArgs = parse(name, value)?;
+                let format = FormatRange {
+                    min: args.format.min,
+                    max: args.format.max.unwrap_or(u32::MAX),
+                };
+                validate_format(format, "format")?;
+                relative(&args.path)?;
+                self.generator(name)?
+                    .emit_overlay(format, &args.path, bytes.unwrap_or_default());
+                null()
+            }
             "emit_output" => {
                 let args: OutputArgs = parse(name, value)?;
                 relative(&args.path)?;
@@ -298,8 +323,8 @@ impl Host for JsHost<'_> {
                 self.file = Some((args.path, args.dropped));
                 null()
             }
-            "files" | "source_files" | "read" | "read_source" | "emit" | "remove"
-            | "emit_output" => self.generator_call(name, value, bytes),
+            "files" | "source_files" | "read" | "read_source" | "emit" | "emit_overlay"
+            | "remove" | "emit_output" => self.generator_call(name, value, bytes),
             "toml.parse" | "toml.stringify" | "hash" | "glob.match" => {
                 utility_call(name, value, bytes)
             }

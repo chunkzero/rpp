@@ -44,6 +44,7 @@
 //! | `files` / `source_files` | `{ glob? }` | – | `string[]` |
 //! | `read` / `read_source` | `{ path }` | – | `{ found }` + bytes |
 //! | `emit` | `{ path }` | contents | `null` |
+//! | `emit_overlay` | `{ format: { min, max? }, path }` | contents | `null` |
 //! | `remove` | `{ path }` | – | `null` |
 //! | `emit_output` | `{ root, path }` | contents | `null` |
 //! | `toml.parse` | `{ text }` | – | value |

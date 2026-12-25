@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use rpp::config::{Config, PluginConfig, PluginPermissions, SecurityMode};
+use rpp::config::{Config, FormatRange, PluginConfig, PluginPermissions, SecurityMode};
 use rpp::js::{JsPluginFactory, JsPluginSpec};
 use rpp::model::{GeneratorHost, PackFile, PluginInstance, ProcessOutcome};
 use tempfile::TempDir;
@@ -86,6 +86,7 @@ pub struct Recorder {
     pub outputs: Vec<(String, Vec<u8>)>,
     pub sources: Vec<(String, Vec<u8>)>,
     pub emitted: Vec<(String, Vec<u8>)>,
+    pub overlays: Vec<(FormatRange, String, Vec<u8>)>,
     pub removed: Vec<String>,
     pub root_outputs: Vec<(String, String, Vec<u8>)>,
 }
@@ -117,6 +118,10 @@ impl GeneratorHost for Recorder {
 
     fn emit(&mut self, path: &str, contents: Vec<u8>) {
         self.emitted.push((path.into(), contents));
+    }
+
+    fn emit_overlay(&mut self, format: FormatRange, path: &str, contents: Vec<u8>) {
+        self.overlays.push((format, path.into(), contents));
     }
 
     fn remove(&mut self, path: &str) {
