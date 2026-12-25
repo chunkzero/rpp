@@ -30,14 +30,14 @@ rpp-wasm = { workspace = true, optional = true }
 rpp-js = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
-md5 = { version = "0.7", optional = true }
+md5 = { version = "0.8", optional = true }
 crc32fast = { version = "1.4", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", optional = true, features = [
+windows-sys = { version = "0.101", optional = true, features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_System_JobObjects",

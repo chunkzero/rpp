@@ -87,7 +87,7 @@ pub async fn serve_http(
 ) -> Result<()> {
     let app = Router::new()
         .route("/events", get(sse_handler))
-        .route("/packs/:file", get(download))
+        .route("/packs/{file}", get(download))
         .fallback_service(ServeDir::new(output_dir))
         .with_state(ServerState {
             reloads: reload_tx,
