@@ -47,6 +47,11 @@ pub(crate) fn warn(text: impl AsRef<str>) {
     });
 }
 
+/// Print an error line without finishing.
+pub(crate) fn problem(text: impl AsRef<str>) {
+    display(text.as_ref(), "error: ", |text| cliclack::log::error(text));
+}
+
 /// Finish with an error, including its context chain.
 pub fn error(text: impl AsRef<str>) {
     display(text.as_ref(), "error: ", |text| {

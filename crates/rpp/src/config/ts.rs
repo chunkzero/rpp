@@ -32,8 +32,10 @@ fn guided(message: &str) -> String {
 /// Serde derives also read arrays as positional structs, so objects are required explicitly.
 fn reject_wrong_shapes(value: &Value) -> std::result::Result<(), String> {
     let root = value.as_object().ok_or("the config must be an object")?;
-    if root.get("build").is_some_and(|build| !build.is_object()) {
-        return Err("`build` must be an object".into());
+    for key in ["build", "lint"] {
+        if root.get(key).is_some_and(|section| !section.is_object()) {
+            return Err(format!("`{key}` must be an object"));
+        }
     }
     let plugins = match root.get("plugins") {
         None => return Ok(()),
@@ -210,6 +212,18 @@ mod tests {
             (
                 json!({ "pack": pack, "build": { "squash": { "engine": "zip" } } }),
                 "build.squash.engine: unknown variant `zip`, expected `builtin` or `packsquash`",
+            ),
+            (
+                json!({ "pack": pack, "lint": { "rules": { "missing-textures": "warn" } } }),
+                "unknown variant `missing-textures`, expected one of `invalid-json`, `missing-model`",
+            ),
+            (
+                json!({ "pack": pack, "lint": { "rules": { "missing-model": "warning" } } }),
+                "unknown variant `warning`, expected one of `off`, `warn`, `error`",
+            ),
+            (
+                json!({ "pack": pack, "lint": { "ignore": ["a**"] } }),
+                "`lint.ignore`: invalid glob `a**`",
             ),
         ];
         for (value, expected) in cases {

@@ -17,6 +17,9 @@ pub struct Config {
     /// Dev-server settings.
     #[serde(default)]
     pub dev: DevConfig,
+    /// Checks of the built pack.
+    #[serde(default)]
+    pub lint: LintConfig,
     /// Ordered plugin list. Order is the tie-break order for processor priority.
     #[serde(default)]
     pub plugins: Vec<PluginConfig>,
@@ -314,6 +317,79 @@ impl Default for DevConfig {
             open: false,
         }
     }
+}
+
+/// `lint` section.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct LintConfig {
+    /// Levels that differ from [`LintRule::default_level`].
+    pub rules: BTreeMap<LintRule, LintLevel>,
+    /// Glob patterns of pack files whose findings are left out.
+    pub ignore: Vec<String>,
+}
+
+impl LintConfig {
+    /// The configured or default level of `rule`.
+    pub fn level(&self, rule: LintRule) -> LintLevel {
+        self.rules
+            .get(&rule)
+            .copied()
+            .unwrap_or_else(|| rule.default_level())
+    }
+}
+
+/// A built-in lint rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LintRule {
+    /// A `.json` or `.mcmeta` file is not valid JSON.
+    InvalidJson,
+    /// A file uses a model the pack doesn't contain.
+    MissingModel,
+    /// A file uses a texture the pack doesn't contain.
+    MissingTexture,
+    /// A block or item texture is used by no model or font.
+    UnusedTexture,
+}
+
+impl LintRule {
+    pub(crate) const ALL: [Self; 4] = [
+        Self::InvalidJson,
+        Self::MissingModel,
+        Self::MissingTexture,
+        Self::UnusedTexture,
+    ];
+
+    /// The rule's name in `rpp.config.ts`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::InvalidJson => "invalid-json",
+            Self::MissingModel => "missing-model",
+            Self::MissingTexture => "missing-texture",
+            Self::UnusedTexture => "unused-texture",
+        }
+    }
+
+    /// The level when the config sets none.
+    pub fn default_level(self) -> LintLevel {
+        match self {
+            Self::InvalidJson | Self::MissingModel | Self::MissingTexture => LintLevel::Warn,
+            Self::UnusedTexture => LintLevel::Off,
+        }
+    }
+}
+
+/// What a lint rule's findings do, from least to most severe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LintLevel {
+    /// The rule does not run.
+    Off,
+    /// Findings are shown.
+    Warn,
+    /// Findings are shown and fail `rpp build` and `rpp lint`.
+    Error,
 }
 
 /// One entry of `plugins`.

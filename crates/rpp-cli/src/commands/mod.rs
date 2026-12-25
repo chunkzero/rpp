@@ -7,4 +7,5 @@ pub mod codegen;
 pub mod deps;
 pub mod dev;
 pub mod init;
+pub mod lint;
 pub mod plugin;

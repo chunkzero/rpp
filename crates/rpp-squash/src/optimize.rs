@@ -22,7 +22,7 @@ pub struct SquashReport {
     pub bytes_before: u64,
     /// Total bytes of optimized files after optimization.
     pub bytes_after: u64,
-    /// Recoverable warnings (e.g. invalid JSON passed through).
+    /// Recoverable warnings (PNGs that could not be optimized).
     pub warnings: Vec<String>,
     /// The archived files a later run can reuse. Files with warnings are left out, so
     /// that the warnings repeat.

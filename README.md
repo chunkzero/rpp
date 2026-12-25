@@ -13,6 +13,8 @@ WebAssembly components when TypeScript isn't the right tool.
   randomness access unless the project grants it.
 - **Typed.** `rpp codegen` writes types for the SDK, your plugins' options, and any
   WASIp2 components, and `rpp check` type-checks the project with a bundled compiler.
+- **Checked.** `rpp lint` finds invalid JSON, missing models and textures, and more. Each rule can
+  warn, fail the build, or be turned off.
 - **Live.** `rpp dev` rebuilds on change and serves the pack to Minecraft servers
   through the [JVM dev client](integrations/jvm/README.md).
 - **Shareable.** Plugins are versioned packages in

@@ -1,7 +1,7 @@
 //! The `rpp` command-line interface.
 //!
-//! Subcommands (spec §9): `init`, `build`, `dev`, `clean`, `codegen`, `check`, `add`, `remove`,
-//! `update`, `search`, and `plugin pack`.
+//! Subcommands (spec §9): `init`, `build`, `dev`, `clean`, `codegen`, `check`, `lint`, `add`,
+//! `remove`, `update`, `search`, and `plugin pack`.
 //! Shared project plumbing lives in [`project`]; pretty output in [`ui`].
 
 use std::path::PathBuf;
@@ -66,6 +66,8 @@ enum Command {
     Codegen,
     /// Generate definitions, then type-check TypeScript with `tsc`.
     Check,
+    /// Check the pack for problems without writing it.
+    Lint,
     /// Package plugins for distribution (`pack`).
     #[command(subcommand)]
     Plugin(PluginCommand),
@@ -91,6 +93,7 @@ fn main() {
         Command::Search { query } => commands::deps::search(&query),
         Command::Codegen => commands::codegen::run(&dir),
         Command::Check => commands::check::run(&dir),
+        Command::Lint => commands::lint::run(&dir),
         Command::Plugin(cmd) => commands::plugin::run(&dir, cmd),
     };
 

@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::config::{LintLevel, LintRule};
+
 /// What changed on disk during a build.
 ///
 /// Consumers (the dev server, incremental squash) use this to do minimal work.
@@ -25,6 +27,19 @@ pub struct ExternalChangeReport {
     pub removed: Vec<PathBuf>,
 }
 
+/// One problem a lint rule found in the built pack.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LintFinding {
+    /// The rule that found it.
+    pub rule: LintRule,
+    /// The rule's level, never [`LintLevel::Off`].
+    pub level: LintLevel,
+    /// The pack file it is about.
+    pub path: String,
+    /// The problem, naming the file.
+    pub message: String,
+}
+
 /// The outcome of a build.
 #[derive(Debug, Clone)]
 pub struct BuildResult {
@@ -43,7 +58,6 @@ pub struct BuildResult {
     /// xxh3 over every pack output path and its content hash, in path order. It
     /// identifies the engine's logical output set, not the files on disk.
     pub output_digest: u64,
-    /// One message per pack file and model or texture it uses that the pack doesn't contain.
-    /// `minecraft` references are not checked.
-    pub missing_references: Vec<String>,
+    /// The lint findings, errors first, then by path. They never fail the build itself.
+    pub lint: Vec<LintFinding>,
 }

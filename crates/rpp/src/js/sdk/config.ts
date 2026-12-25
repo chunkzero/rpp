@@ -62,6 +62,24 @@ export interface DevConfig {
   open?: boolean;
 }
 
+/** `"error"` fails `rpp build` and `rpp lint`; `rpp dev` only shows it. */
+export type LintLevel = "off" | "warn" | "error";
+
+export interface LintConfig {
+  rules?: {
+    /** A `.json` or `.mcmeta` file is not valid JSON. Defaults to `"warn"`. */
+    "invalid-json"?: LintLevel;
+    /** A file uses a model the pack doesn't contain. Defaults to `"warn"`. */
+    "missing-model"?: LintLevel;
+    /** A file uses a texture the pack doesn't contain. Defaults to `"warn"`. */
+    "missing-texture"?: LintLevel;
+    /** A block or item texture is used by no model or font. Defaults to `"off"`. */
+    "unused-texture"?: LintLevel;
+  };
+  /** Globs of pack files whose problems are not reported. */
+  ignore?: string[];
+}
+
 export interface Permissions {
   /** Programs `process.run` may start. */
   process?: string[];
@@ -97,6 +115,8 @@ export interface Config {
   pack: PackConfig;
   build?: BuildConfig;
   dev?: DevConfig;
+  /** Checks of the built pack. */
+  lint?: LintConfig;
   /** Plugins in order; earlier plugins win processor priority ties. */
   plugins?: PluginEntry[];
 }

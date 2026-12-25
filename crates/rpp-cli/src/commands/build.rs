@@ -10,14 +10,12 @@ use rpp::engine::{BuildResult, Engine};
 use rpp_squash::{run_packsquash, squash_zip, PngLevel, SquashOptions, SquashReport};
 
 use self::release::{ReleaseInputs, ReleaseRecord};
+use super::lint;
 use crate::codegen;
 use crate::project::Project;
 use crate::ui;
 
 mod release;
-
-/// How many missing references one build lists before summarizing the rest.
-pub(super) const MISSING_REFERENCES_SHOWN: usize = 20;
 
 /// Arguments for `rpp build`.
 #[derive(Debug, Clone, Default, Args)]
@@ -61,6 +59,7 @@ pub fn run(dir: &Path, args: BuildArgs) -> Result<()> {
         ui::fmt_duration(build_start.elapsed())
     ));
     report_build(&result);
+    lint::fail_on_errors(&result.lint)?;
 
     if !args.no_squash && project.config.build.squash.enabled {
         run_squash(&project, &result)?;
@@ -96,7 +95,7 @@ fn remove_stale_zip(zip: &Path) -> Result<()> {
     Ok(())
 }
 
-fn resolve_plugins(project: &Project) -> Result<Engine> {
+pub(super) fn resolve_plugins(project: &Project) -> Result<Engine> {
     ui::phase("Resolving plugins");
     let start = Instant::now();
     let engine = project.build_engine(&mut None)?;
@@ -126,16 +125,7 @@ fn report_build(result: &BuildResult) {
             result.changes.external.removed.len()
         ));
     }
-    let missing = &result.missing_references;
-    for reference in missing.iter().take(MISSING_REFERENCES_SHOWN) {
-        ui::warn(reference);
-    }
-    if missing.len() > MISSING_REFERENCES_SHOWN {
-        ui::warn(format!(
-            "{} more missing models or textures",
-            missing.len() - MISSING_REFERENCES_SHOWN
-        ));
-    }
+    lint::report(&result.lint, lint::FINDINGS_SHOWN);
 }
 
 /// Run the squash + zip phase against the materialized output directory.

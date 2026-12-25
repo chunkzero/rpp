@@ -54,7 +54,7 @@ const BATCH_BYTES: u64 = 32 * 1024 * 1024;
 /// the same archive as a full run.
 ///
 /// The archive layout is deterministic, see [`zip_to_vec`]. Recoverable per-file
-/// problems (invalid JSON, PNG failures) are reported as warnings in the returned
+/// problems (PNG failures) are reported as warnings in the returned
 /// [`SquashReport`]; hard I/O failures abort with an [`Error`].
 pub fn squash_zip(
     dir: &Path,
@@ -606,7 +606,6 @@ mod tests {
                 report.files_optimized,
                 if png == PngLevel::Off { 2 } else { 3 }
             );
-            assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
         }
     }
 
@@ -616,7 +615,7 @@ mod tests {
         let root = input.path();
         fs::write(root.join("a.json"), "{ \"a\": 1 }").unwrap();
         fs::write(root.join("b.json"), "{ \"b\": 1 }").unwrap();
-        fs::write(root.join("broken.json"), "{ nope").unwrap();
+        fs::write(root.join("broken.png"), "not a png").unwrap();
         fs::write(root.join("removed.txt"), "removed").unwrap();
         fs::write(root.join("t.png"), make_png()).unwrap();
         let path = root.join("pack.zip");
