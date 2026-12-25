@@ -6,7 +6,7 @@ use wasmtime::component::{ComponentExportIndex, Instance, Val};
 use wasmtime::{Store, Trap};
 
 use crate::engine::ticks_for;
-use crate::store::StoreData;
+use crate::store::{Growth, StoreData, MAX_TABLE_ELEMENTS};
 use crate::value::{from_wasmtime, to_wasmtime};
 use crate::{Error, Limits, Result, Value};
 
@@ -74,7 +74,7 @@ impl WasmInstance {
         }
         let result_count = ty.results().len();
         let mut results = vec![Val::Bool(false); result_count];
-        self.store.data_mut().growth_denied = false;
+        self.store.data_mut().growth_denied = None;
         self.store.set_epoch_deadline(ticks);
         function
             .call(&mut self.store, &params, &mut results)
@@ -91,11 +91,17 @@ pub(crate) fn map_trap(
 ) -> Error {
     match error.downcast_ref::<Trap>() {
         Some(Trap::Interrupt) => Error::Timeout(deadline),
-        Some(Trap::HostcallFuelExhausted) => Error::HostcallFuel(store.hostcall_fuel()),
-        _ if store.data().growth_denied => Error::MemoryGrowthDenied {
-            limit: memory_bytes,
-            source: error,
+        Some(Trap::HostcallFuelExhausted) => Error::HostcallFuel(memory_bytes),
+        _ => match store.data().growth_denied {
+            Some(Growth::Memory) => Error::MemoryGrowthDenied {
+                limit: memory_bytes,
+                source: error,
+            },
+            Some(Growth::Table) => Error::TableGrowthDenied {
+                limit: MAX_TABLE_ELEMENTS,
+                source: error,
+            },
+            None => Error::Trap(error),
         },
-        _ => Error::Trap(error),
     }
 }

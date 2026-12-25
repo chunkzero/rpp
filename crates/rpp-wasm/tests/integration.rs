@@ -209,6 +209,51 @@ fn oversized_initial_memory_reports_the_cap() {
 }
 
 #[test]
+fn table_denial_reports_the_cap() {
+    let component = small_component(
+        r#"(component
+            (core module $m
+                (table 1000000 funcref)
+                (func $grow (result i32) ref.null func i32.const 1 table.grow)
+                (func (export "grow") (result i32) call $grow)
+                (func (export "allocate") call $grow drop unreachable))
+            (core instance $i (instantiate $m))
+            (func (export "grow") (result s32) (canon lift (core func $i "grow")))
+            (func (export "allocate") (canon lift (core func $i "allocate"))))"#,
+    );
+    let mut instance = component.instantiate(Permissions::default()).unwrap();
+    assert_eq!(instance.call("grow", &[]).unwrap(), [Value::S32(-1)]);
+    assert!(matches!(
+        instance.call("allocate", &[]),
+        Err(Error::TableGrowthDenied {
+            limit: 1_000_000,
+            ..
+        })
+    ));
+
+    let component = small_component(
+        "(component (core module $m (table 1000001 funcref)) (core instance (instantiate $m)))",
+    );
+    assert!(matches!(
+        component.instantiate(Permissions::default()),
+        Err(Error::TableGrowthDenied { .. })
+    ));
+}
+
+#[test]
+fn traps_name_their_cause() {
+    let component = small_component(
+        r#"(component
+            (core module $m (func $f (export "recurse") call $f))
+            (core instance $i (instantiate $m))
+            (func (export "recurse") (canon lift (core func $i "recurse"))))"#,
+    );
+    let mut instance = component.instantiate(Permissions::default()).unwrap();
+    let error = instance.call("recurse", &[]).unwrap_err().to_string();
+    assert!(error.contains("call stack exhausted"), "{error}");
+}
+
+#[test]
 fn aliased_results_exhaust_hostcall_fuel() {
     // Two byte lists each point at the same entire page of guest memory.
     let component = small_component(
@@ -225,11 +270,7 @@ fn aliased_results_exhaust_hostcall_fuel() {
     );
     let mut instance = component.instantiate(Permissions::default()).unwrap();
     let error = instance.call("bytes", &[]).unwrap_err();
-    assert!(
-        matches!(error, Error::HostcallFuel(limit)
-        if limit == 65536 * size_of::<wasmtime::component::Val>()),
-        "{error}"
-    );
+    assert!(matches!(error, Error::HostcallFuel(65536)), "{error}");
 }
 
 #[test]

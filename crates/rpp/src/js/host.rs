@@ -31,6 +31,8 @@ pub(super) enum Phase {
 pub(super) struct JsHost<'a> {
     access: &'a RuntimeAccess,
     phase: Phase,
+    /// The configured time limit of the whole call.
+    limit: Duration,
     deadline: Instant,
     generator: Option<&'a mut dyn GeneratorHost>,
     /// The final path and drop flag reported by the `file` call.
@@ -123,13 +125,14 @@ impl<'a> JsHost<'a> {
     pub(super) fn new(
         access: &'a RuntimeAccess,
         phase: Phase,
-        deadline: Instant,
+        limit: Duration,
         generator: Option<&'a mut dyn GeneratorHost>,
     ) -> Self {
         Self {
             access,
             phase,
-            deadline,
+            limit,
+            deadline: Instant::now() + limit,
             generator,
             file: None,
             #[cfg(feature = "wasm")]
@@ -305,11 +308,14 @@ impl Host for JsHost<'_> {
                 self.run_process(args, bytes.unwrap_or_default())
             }
             #[cfg(feature = "wasm")]
-            "component.load" => self.components.load(self.access, self.deadline, value),
-            #[cfg(feature = "wasm")]
-            "component.call" => self
+            "component.load" => self
                 .components
-                .call(self.access, self.deadline, value, bytes),
+                .load(self.access, self.limit, self.deadline, value),
+            #[cfg(feature = "wasm")]
+            "component.call" => {
+                self.components
+                    .call(self.access, self.limit, self.deadline, value, bytes)
+            }
             #[cfg(not(feature = "wasm"))]
             "component.load" | "component.call" => {
                 Err("components require rpp built with the `wasm` feature".into())

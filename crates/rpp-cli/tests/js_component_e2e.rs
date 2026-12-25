@@ -199,14 +199,14 @@ fn component_limit_errors_name_the_plugin_export_and_setting() {
             "echoBytes(new Uint8Array(2 << 20))",
             "wasm: { memoryLimitMb: 2 }",
             "echo-bytes",
-            "2097152-byte limit",
+            "2 MB limit",
             "build.wasm.memoryLimitMb",
         ),
         (
             "spin()",
             "limits: { executionDeadlineSeconds: 1 }",
             "spin",
-            "execution deadline",
+            "deadline of 1s ran out",
             "build.limits.executionDeadlineSeconds",
         ),
     ] {

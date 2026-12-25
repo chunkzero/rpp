@@ -59,6 +59,7 @@ impl Components {
     pub(super) fn load(
         &mut self,
         access: &RuntimeAccess,
+        plugin_limit: Duration,
         deadline: Instant,
         value: Value,
     ) -> Result<HostReply, String> {
@@ -71,7 +72,7 @@ impl Components {
         let instance = match component.instantiate_with_deadline(permissions(access), remaining) {
             Ok(instance) => instance,
             Err(WasmError::Timeout(limit)) => {
-                return Ok(self.timeout(&args.name, "load", limit, remaining));
+                return Ok(self.timeout(&args.name, "load", limit, remaining, plugin_limit));
             }
             Err(error) => {
                 return Err(format!(
@@ -101,6 +102,7 @@ impl Components {
     pub(super) fn call(
         &mut self,
         access: &RuntimeAccess,
+        plugin_limit: Duration,
         deadline: Instant,
         value: Value,
         bytes: Option<Vec<u8>>,
@@ -120,11 +122,12 @@ impl Components {
             Err(WasmError::Timeout(limit)) => {
                 slot.instance = None;
                 let name = slot.name.clone();
-                return Ok(self.timeout(&name, &args.path, limit, remaining));
+                return Ok(self.timeout(&name, &args.path, limit, remaining, plugin_limit));
             }
             Err(
                 error @ (WasmError::Trap(_)
                 | WasmError::MemoryGrowthDenied { .. }
+                | WasmError::TableGrowthDenied { .. }
                 | WasmError::HostcallFuel(_)),
             ) => {
                 slot.instance = None;
@@ -141,21 +144,25 @@ impl Components {
         path: &str,
         limit: Duration,
         remaining: Duration,
+        plugin_limit: Duration,
     ) -> HostReply {
-        let setting = if limit == remaining {
-            "build.limits.executionDeadlineSeconds"
-        } else {
-            "build.wasm.executionDeadlineSeconds"
-        };
-        let message = format!(
-            "{}. Increase {setting} in rpp.config.ts",
-            WasmError::Timeout(limit)
-        );
-        if limit == remaining {
-            self.timeout = Some(format!(
-                "component `{component}` export `{path}` timed out: {message}"
-            ));
+        // The call was stopped by whichever ran out first: the time the plugin had left or
+        // the component's own limit.
+        if limit != remaining {
+            let message = format!(
+                "{}. Increase build.wasm.executionDeadlineSeconds in rpp.config.ts",
+                WasmError::Timeout(limit)
+            );
+            return failure("timeout", &message);
         }
+        let message = format!(
+            "the plugin's execution deadline of {plugin_limit:?} ran out during this call. \
+             Increase build.limits.executionDeadlineSeconds in rpp.config.ts; each component call \
+             is also limited by build.wasm.executionDeadlineSeconds"
+        );
+        self.timeout = Some(format!(
+            "component `{component}` export `{path}` timed out: {message}"
+        ));
         failure("timeout", &message)
     }
 
@@ -184,10 +191,19 @@ fn failure(kind: &str, message: &str) -> HostReply {
 }
 
 fn diagnostic(error: &WasmError) -> String {
+    let megabytes = |bytes: &usize| bytes / (1024 * 1024);
     match error {
-        WasmError::MemoryGrowthDenied { .. } | WasmError::HostcallFuel(_) => {
-            format!("{error}. Increase build.wasm.memoryLimitMb in rpp.config.ts")
-        }
+        WasmError::MemoryGrowthDenied { limit, source } => format!(
+            "memory growth beyond the {} MB limit was denied during this call ({}). If the \
+             component ran out of memory, increase build.wasm.memoryLimitMb in rpp.config.ts",
+            megabytes(limit),
+            source.root_cause()
+        ),
+        WasmError::HostcallFuel(limit) => format!(
+            "the call copied more data to the host than the {} MB memory limit allows. Increase \
+             build.wasm.memoryLimitMb in rpp.config.ts",
+            megabytes(limit)
+        ),
         _ => error.to_string(),
     }
 }
@@ -296,7 +312,7 @@ mod tests {
         let mut current = Components::new();
         let call = json!({ "handle": format!("{}:0", previous.job), "path": "f", "args": [] });
         let error = current
-            .call(&access, Instant::now(), call, None)
+            .call(&access, Duration::ZERO, Instant::now(), call, None)
             .unwrap_err();
         assert_eq!(error, "component handle released");
     }
