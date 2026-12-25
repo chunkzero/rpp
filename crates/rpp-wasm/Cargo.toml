@@ -10,8 +10,8 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-wasmtime = { version = "=49.0.1", features = ["component-model", "cranelift", "runtime"] }
-wasmtime-wasi = "=49.0.1"
+wasmtime = { version = "=49.0.7", features = ["component-model", "cranelift", "runtime"] }
+wasmtime-wasi = "=49.0.7"
 thiserror.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
