@@ -7,12 +7,15 @@ struct Component;
 
 impl Guest for Component {
     fn grayscale(input: Vec<u8>) -> Result<Vec<u8>, String> {
-        let mut decoder = png::Decoder::new(input.as_slice());
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(&input));
         decoder.set_transformations(png::Transformations::EXPAND);
         let mut reader = decoder
             .read_info()
             .map_err(|error| format!("decode: {error}"))?;
-        let mut pixels = vec![0; reader.output_buffer_size()];
+        let size = reader
+            .output_buffer_size()
+            .ok_or("decode: image is too large")?;
+        let mut pixels = vec![0; size];
         let info = reader
             .next_frame(&mut pixels)
             .map_err(|error| format!("decode: {error}"))?;
