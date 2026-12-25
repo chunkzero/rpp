@@ -1,13 +1,13 @@
 [tools]
-rust = { version = "1.96.0", profile = "minimal", components = [
+rust = { version = "1.100.0", profile = "minimal", components = [
   "rustfmt",
   "clippy",
 ], targets = [
   "wasm32-wasip2",
 ] }
-just = "1.46.0"
+just = "1.60.0"
 java = ["temurin-21.0.13.1+2.0.LTS", "temurin-25.0.5.1+2.0.LTS"]
-node = "24.20.0"
+node = "24.24.0"
 ktlint = "1.8.0"
 oxfmt = "0.67.0"
 "github:google/google-java-format" = { version = "1.36.1", bin = "google-java-format" }

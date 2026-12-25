@@ -37,7 +37,7 @@ unsafe extern "C" fn allocate(budget: &Budget, len: usize) -> *mut c_void {
     };
     if budget
         .used
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
             used.checked_add(bytes).filter(|next| *next <= budget.limit)
         })
         .is_err()
