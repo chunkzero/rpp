@@ -359,10 +359,12 @@ stderr }`. Requires `security: "trusted"` with the program in `permissions.proce
   is a miss. A new file that changes import resolution without touching a recorded input needs
   `rpp clean`.
 - The load-time `describe` result of a plugin without permissions is cached at
-  `.rpp/cache/describe/<xxh3-hex of plugin id>.bin` (bincode), keyed by `cache_key`,
+  `.rpp/cache/describe/<xxh3-hex of plugin id>.bin` (bincode), keyed by `processor_key`,
   `build.limits` and `build.wasm`. `describe` receives no options, runs on the fixed module clock
   and can make only deterministic host calls, so its result follows from those inputs. A hit skips
-  evaluating the bundle at load time; a corrupt or stale entry is a miss.
+  evaluating the bundle at load time; a corrupt or stale entry is a miss. As with processors, top-level
+  side effects of discovered modules are not tracked, so one that throws after a hit fails the first
+  generator or hook that loads the bundle instead.
 
 ## 5. WASM component system (`crates/rpp-wasm`)
 

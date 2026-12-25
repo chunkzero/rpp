@@ -1,6 +1,6 @@
 //! The durable `.rpp/external-outputs.bin` record of RPP-owned external outputs.
 
-use std::collections::BTreeMap;
+use std::collections::btree_map::{BTreeMap, Entry};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::util::versioned::{self, Versioned};
 
-use super::super::boundary;
+use super::super::boundary::{self, BoundaryChecker};
 
 pub(super) const VERSION: u32 = 1;
 pub(super) const MANIFEST_PATH: &str = ".rpp/external-outputs.bin";
@@ -66,8 +66,7 @@ impl OwnershipManifest {
     /// The external outputs emitted by `manifest`'s generators; two plugins may not emit the
     /// same destination.
     pub(super) fn from_build(
-        config: &Config,
-        project_root: &Path,
+        destinations: &mut Destinations<'_>,
         manifest: &Manifest,
     ) -> Result<Self> {
         let mut claimed = BTreeMap::<PathBuf, String>::new();
@@ -77,7 +76,7 @@ impl OwnershipManifest {
                 let GeneratorMutation::EmitExternal { root, path, object } = mutation else {
                     continue;
                 };
-                let absolute = external_path(config, project_root, root, path)?;
+                let absolute = destinations.resolve(root, path)?;
                 if let Some(previous) = claimed.insert(absolute.clone(), plugin.clone()) {
                     return Err(Error::Build(format!(
                         "plugins `{previous}` and `{plugin}` both emit external output `{}`",
@@ -103,17 +102,11 @@ impl OwnershipManifest {
     /// Owned outputs keyed by their checked absolute destination.
     pub(super) fn by_path(
         &self,
-        config: &Config,
-        project_root: &Path,
+        destinations: &mut Destinations<'_>,
     ) -> Result<BTreeMap<PathBuf, &OwnedOutput>> {
         self.outputs
             .iter()
-            .map(|output| {
-                Ok((
-                    external_path(config, project_root, &output.root, &output.path)?,
-                    output,
-                ))
-            })
+            .map(|output| Ok((destinations.resolve(&output.root, &output.path)?, output)))
             .collect()
     }
 }
@@ -126,8 +119,35 @@ impl Versioned for OwnershipManifest {
     }
 }
 
-fn external_path(config: &Config, project_root: &Path, root: &str, path: &str) -> Result<PathBuf> {
-    crate::util::path::validate_relative(path).map_err(Error::Build)?;
-    let root = boundary::external_root(config, project_root, Path::new(root))?;
-    boundary::checked_path(&root, Path::new(path))
+/// Resolves external outputs to checked absolute paths, examining each root and shared
+/// directory once.
+///
+/// Only use it while nothing below the roots is being mutated.
+pub(super) struct Destinations<'a> {
+    config: &'a Config,
+    project_root: &'a Path,
+    roots: BTreeMap<String, BoundaryChecker>,
+}
+
+impl<'a> Destinations<'a> {
+    pub(super) fn new(config: &'a Config, project_root: &'a Path) -> Self {
+        Self {
+            config,
+            project_root,
+            roots: BTreeMap::new(),
+        }
+    }
+
+    fn resolve(&mut self, root: &str, path: &str) -> Result<PathBuf> {
+        crate::util::path::validate_relative(path).map_err(Error::Build)?;
+        let checker = match self.roots.entry(root.to_string()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let root =
+                    boundary::external_root(self.config, self.project_root, Path::new(root))?;
+                entry.insert(BoundaryChecker::new(&root))
+            }
+        };
+        checker.check(Path::new(path))
+    }
 }
