@@ -10,6 +10,7 @@ use tokio::sync::{broadcast, mpsc};
 use crate::project::Project;
 use crate::ui;
 
+use super::super::build::MISSING_REFERENCES_SHOWN;
 use super::pack::PackStore;
 use super::watch::{local_plugin_dirs, ChangeBatch, DevWatcher};
 
@@ -20,6 +21,8 @@ pub struct DevSession {
     wasm: WasmState<WasmEngine>,
     watcher: DevWatcher,
     packs: PackStore,
+    /// The missing references already logged, so rebuilds only repeat them when they change.
+    missing_references: Vec<String>,
 }
 
 /// The WASM engine committed by the last successful build and the limits it was built with.
@@ -68,6 +71,7 @@ impl DevSession {
             runtime: Runtime::NeedsReload { config: false },
             watcher,
             packs,
+            missing_references: Vec::new(),
         }
     }
 
@@ -75,6 +79,7 @@ impl DevSession {
     pub fn initial_build(&mut self) -> Result<()> {
         self.rebuild_engine()?;
         let built = self.engine()?.build().context("initial build")?;
+        self.log_missing_references(&built.missing_references);
         self.publish_pack()?;
         tracing::info!(
             processed = built.processed,
@@ -83,6 +88,22 @@ impl DevSession {
             "Initial build complete"
         );
         Ok(())
+    }
+
+    fn log_missing_references(&mut self, missing: &[String]) {
+        if self.missing_references == missing {
+            return;
+        }
+        for reference in missing.iter().take(MISSING_REFERENCES_SHOWN) {
+            tracing::warn!("{reference}");
+        }
+        if missing.len() > MISSING_REFERENCES_SHOWN {
+            tracing::warn!(
+                "{} more missing models or textures",
+                missing.len() - MISSING_REFERENCES_SHOWN
+            );
+        }
+        self.missing_references = missing.to_vec();
     }
 
     /// Publish the output as the dev pack, leaving out the release archive output sync
@@ -180,6 +201,7 @@ impl DevSession {
         }
         self.rebuild_engine()?;
         let result = self.engine()?.build().context("incremental rebuild")?;
+        self.log_missing_references(&result.missing_references);
 
         let mut changed: Vec<String> = result.changes.written.clone();
         changed.extend(result.changes.removed.iter().cloned());
