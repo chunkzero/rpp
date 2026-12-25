@@ -107,7 +107,8 @@ impl WasmEngine {
     pub fn new(limits: Limits, cache_dir: Option<&Path>) -> Result<Self> {
         let mut config = Config::new();
         config.wasm_component_model(true);
-        // Shared memories bypass Wasmtime's store memory limiter.
+        // The store limiter does not cover shared memories. Wasmtime already refuses to create
+        // them by default; without the proposal such components fail to load instead.
         config.wasm_threads(false);
         // The component value bridge does not support WIT maps.
         config.wasm_component_model_map(false);
@@ -364,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_memories_cannot_bypass_the_store_limit() {
+    fn shared_memories_fail_to_load() {
         let engine = WasmEngine::new(Limits::default(), None).unwrap();
         let wasm = "(component (core module (memory 1 2 shared)))";
         assert!(Component::new(&engine.engine, wasm).is_err());

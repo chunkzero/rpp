@@ -52,6 +52,9 @@ pub enum Error {
     /// An exported function could not be found.
     #[error("component export `{0}` was not found")]
     MissingExport(String),
+    /// The export has an `async` WIT type, which needs an async host.
+    #[error("component export `{0}` is an async function, which rpp cannot call")]
+    AsyncExport(String),
     /// A dynamic value did not match its WIT type.
     #[error("component value error: {0}")]
     Value(String),

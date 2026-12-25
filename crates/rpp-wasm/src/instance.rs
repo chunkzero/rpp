@@ -68,7 +68,11 @@ impl WasmInstance {
             .ok_or_else(|| Error::MissingExport(path.to_string()))?;
 
         let params = params.iter().map(to_wasmtime).collect::<Vec<_>>();
-        let result_count = function.ty(&self.store).results().len();
+        let ty = function.ty(&self.store);
+        if ty.async_() {
+            return Err(Error::AsyncExport(path.to_string()));
+        }
+        let result_count = ty.results().len();
         let mut results = vec![Val::Bool(false); result_count];
         self.store.set_epoch_deadline(ticks);
         function

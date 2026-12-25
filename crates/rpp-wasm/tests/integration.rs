@@ -144,3 +144,27 @@ fn lifts_byte_list_beyond_default_hostcall_fuel() {
     };
     assert_eq!(bytes.len(), len as usize);
 }
+
+#[test]
+fn async_exports_are_rejected_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("guest.wat");
+    std::fs::write(
+        &path,
+        r#"(component
+            (core module $m (func (export "run")))
+            (core instance $i (instantiate $m))
+            (type $run (func async))
+            (func (export "run") (type $run) (canon lift (core func $i "run"))))"#,
+    )
+    .unwrap();
+    let component = WasmEngine::new(Limits::default(), None)
+        .unwrap()
+        .load(&path)
+        .unwrap();
+    let mut instance = component.instantiate(Permissions::default()).unwrap();
+    assert!(matches!(
+        instance.call("run", &[]),
+        Err(rpp_wasm::Error::AsyncExport(path)) if path == "run"
+    ));
+}
