@@ -1,16 +1,13 @@
 [tools]
-rust = { version = "1.100.0", profile = "minimal", components = [
-  "rustfmt",
-  "clippy",
-], targets = [
+rust = { version = "1.100.0", profile = "minimal", components = ["rustfmt", "clippy"], targets = [
   "wasm32-wasip2",
 ] }
 just = "1.60.0"
 java = ["temurin-21.0.13.1+2.0.LTS", "temurin-25.0.5.1+2.0.LTS"]
 node = "24.24.0"
-ktlint = "1.8.0"
-oxfmt = "0.67.0"
-"github:google/google-java-format" = { version = "1.36.1", bin = "google-java-format" }
+ktlint = "2.0.0"
+oxfmt = "0.84.0"
+"github:google/google-java-format" = { version = "2.0.0", bin = "google-java-format" }
 
 [env]
 JAVA_HOME_21 = { value = "{{ tools.java[0].path }}", tools = true }

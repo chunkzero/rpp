@@ -47,15 +47,10 @@ public final class PackServer {
                             @Override
                             public void onUpdate(PackUpdate pack) {
                                 MinecraftServer.getSchedulerManager()
-                                        .scheduleNextTick(
-                                                () ->
-                                                        MinecraftServer.getConnectionManager()
-                                                                .getOnlinePlayers()
-                                                                .forEach(
-                                                                        player ->
-                                                                                offer(
-                                                                                        player,
-                                                                                        pack)));
+                                        .scheduleNextTick(() ->
+                                                MinecraftServer.getConnectionManager()
+                                                        .getOnlinePlayers()
+                                                        .forEach(player -> offer(player, pack)));
                             }
 
                             @Override
@@ -85,15 +80,14 @@ public final class PackServer {
                                             PACK_ID, pack.url(), pack.sha1()))
                             .replace(true)
                             .required(false)
-                            .callback(
-                                    (id, status, audience) ->
-                                            System.out.println(
-                                                    "Pack "
-                                                            + pack.sha1()
-                                                            + " for "
-                                                            + player.getUsername()
-                                                            + ": "
-                                                            + status))
+                            .callback((id, status, audience) ->
+                                    System.out.println(
+                                            "Pack "
+                                                    + pack.sha1()
+                                                    + " for "
+                                                    + player.getUsername()
+                                                    + ": "
+                                                    + status))
                             .build());
         } catch (RuntimeException failure) {
             System.err.println(
