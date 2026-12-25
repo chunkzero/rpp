@@ -25,7 +25,7 @@ fn component() -> &'static Path {
 }
 
 /// A project whose only plugin is `plugin_ts`, with the fixture declared as component `c`.
-fn scaffold(root: &Path, plugin_ts: &str) {
+fn scaffold(root: &Path, plugin_ts: &str, limits: &str) {
     write(
         root,
         "rpp.json",
@@ -34,14 +34,16 @@ fn scaffold(root: &Path, plugin_ts: &str) {
     write(
         root,
         "rpp.config.ts",
-        r##"import { defineConfig, plugin } from "rpp:config";
+        format!(
+            r##"import {{ defineConfig, plugin }} from "rpp:config";
 
-export default defineConfig({
-  pack: { name: "js-component", format: 34 },
-  build: { workers: 1, wasm: { executionDeadlineSeconds: 1 } },
+export default defineConfig({{
+  pack: {{ name: "js-component", format: 34 }},
+  build: {{ workers: 1, {limits} }},
   plugins: [plugin("js-component")],
-});
-"##,
+}});
+"##
+        ),
     );
     write(
         root,
@@ -74,7 +76,11 @@ export default definePlugin({{
 
 fn build(plugin_ts: &str) -> anyhow::Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
-    scaffold(dir.path(), plugin_ts);
+    scaffold(
+        dir.path(),
+        plugin_ts,
+        "wasm: { executionDeadlineSeconds: 1 }",
+    );
     let project = Project::discover(dir.path())?;
     project.build_engine(&mut None)?.build()?;
     Ok(dir)
@@ -186,6 +192,54 @@ fn result_err_throws_component_error_with_payload() {
 }
 
 #[test]
+fn component_limit_errors_name_the_plugin_export_and_setting() {
+    require_wasip2!();
+    for (call, limits, export, limit, setting) in [
+        (
+            "echoBytes(new Uint8Array(2 << 20))",
+            "wasm: { memoryLimitMb: 2 }",
+            "echo-bytes",
+            "2097152-byte limit",
+            "build.wasm.memoryLimitMb",
+        ),
+        (
+            "spin()",
+            "limits: { executionDeadlineSeconds: 1 }",
+            "spin",
+            "execution deadline",
+            "build.limits.executionDeadlineSeconds",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        scaffold(
+            dir.path(),
+            &format!(
+                r#"import {{ components, definePlugin }} from "rpp";
+export default definePlugin({{ generate() {{ components.load("c").exports.{call}; }} }});
+"#
+            ),
+            limits,
+        );
+        let project = Project::discover(dir.path()).unwrap();
+        let error = project
+            .build_engine(&mut None)
+            .unwrap()
+            .build()
+            .unwrap_err();
+        let message = format!("{error:#}");
+        for expected in [
+            "plugin `js-component`",
+            "component `c`",
+            export,
+            limit,
+            setting,
+        ] {
+            assert!(message.contains(expected), "{message}");
+        }
+    }
+}
+
+#[test]
 fn spin_throws_component_timeout_error() {
     require_wasip2!();
     let dir = generate(
@@ -194,7 +248,7 @@ fn spin_throws_component_timeout_error() {
       c.exports.spin();
     } catch (error) {
       if (!(error instanceof ComponentTimeoutError)) throw error;
-      report = `${error.component}:${error.export}`;
+      report = `${error.component}:${error.export}:${error.message}`;
     }
     let poisoned = false;
     try {
@@ -205,7 +259,14 @@ fn spin_throws_component_timeout_error() {
     ctx.emit("timeout.txt", `${report}:${poisoned}`);"#,
     )
     .unwrap();
-    assert_eq!(text(&dir, "timeout.txt"), "c:spin:true");
+    let report = text(&dir, "timeout.txt");
+    assert!(report.starts_with("c:spin:"), "{report}");
+    assert!(report.contains("execution deadline of 1s"), "{report}");
+    assert!(
+        report.contains("build.wasm.executionDeadlineSeconds"),
+        "{report}"
+    );
+    assert!(report.ends_with(":true"), "{report}");
 }
 
 #[test]
@@ -251,6 +312,7 @@ fn compiled_components_are_cached_outside_the_project() {
         r##"import { components, definePlugin } from "rpp";
 export default definePlugin({ generate(ctx) { ctx.emit("out.txt", String(components.load("c").exports.parse("1"))); } });
 "##,
+        "",
     );
     let wasmtime = root.join(".test-rpp-cache/wasmtime");
     let has_entries = || {

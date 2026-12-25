@@ -174,7 +174,7 @@ impl WasmEngine {
     pub(crate) fn new_store(&self, permissions: Permissions) -> Result<Store<StoreData>> {
         let data = StoreData::new(permissions, self.limits.memory_bytes)?;
         let mut store = Store::new(&self.engine, data);
-        store.limiter(|data| &mut data.limits);
+        store.limiter(|data| data);
         store.epoch_deadline_trap();
         store.set_epoch_deadline(self.limits.epoch_ticks());
         // Hostcall fuel counts the host bytes allocated when lifting one call's results, and a

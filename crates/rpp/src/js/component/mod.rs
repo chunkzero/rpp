@@ -6,7 +6,7 @@ mod wire;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rpp_js::HostReply;
 use rpp_wasm::{
@@ -31,6 +31,8 @@ struct Slot {
 pub(super) struct Components {
     job: u64,
     slots: Vec<Slot>,
+    /// The JS watchdog may terminate execution before the SDK can throw.
+    pub(super) timeout: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +52,7 @@ impl Components {
         Self {
             job: NEXT_JOB.fetch_add(1, Ordering::Relaxed),
             slots: Vec::new(),
+            timeout: None,
         }
     }
 
@@ -67,11 +70,14 @@ impl Components {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let instance = match component.instantiate_with_deadline(permissions(access), remaining) {
             Ok(instance) => instance,
-            Err(error @ WasmError::Timeout(_)) => return Ok(failure("timeout", &error)),
+            Err(WasmError::Timeout(limit)) => {
+                return Ok(self.timeout(&args.name, "load", limit, remaining));
+            }
             Err(error) => {
                 return Err(format!(
-                    "component `{}` failed to instantiate: {error}",
-                    args.name
+                    "component `{}` failed to instantiate: {}",
+                    args.name,
+                    diagnostic(&error)
                 ));
             }
         };
@@ -111,17 +117,46 @@ impl Components {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let results = match instance.call_with_deadline(&args.path, &params, remaining) {
             Ok(results) => results,
-            Err(error @ WasmError::Timeout(_)) => {
+            Err(WasmError::Timeout(limit)) => {
                 slot.instance = None;
-                return Ok(failure("timeout", &error));
+                let name = slot.name.clone();
+                return Ok(self.timeout(&name, &args.path, limit, remaining));
             }
-            Err(error @ WasmError::Trap(_)) => {
+            Err(
+                error @ (WasmError::Trap(_)
+                | WasmError::MemoryGrowthDenied { .. }
+                | WasmError::HostcallFuel(_)),
+            ) => {
                 slot.instance = None;
-                return Ok(failure("trap", &error));
+                return Ok(failure("trap", &diagnostic(&error)));
             }
             Err(error) => return Err(error.to_string()),
         };
         results_reply(function, &args.path, results)
+    }
+
+    fn timeout(
+        &mut self,
+        component: &str,
+        path: &str,
+        limit: Duration,
+        remaining: Duration,
+    ) -> HostReply {
+        let setting = if limit == remaining {
+            "build.limits.executionDeadlineSeconds"
+        } else {
+            "build.wasm.executionDeadlineSeconds"
+        };
+        let message = format!(
+            "{}. Increase {setting} in rpp.config.ts",
+            WasmError::Timeout(limit)
+        );
+        if limit == remaining {
+            self.timeout = Some(format!(
+                "component `{component}` export `{path}` timed out: {message}"
+            ));
+        }
+        failure("timeout", &message)
     }
 
     fn slot(&mut self, handle: &str) -> Result<&mut Slot, String> {
@@ -141,10 +176,19 @@ fn parse<T: serde::de::DeserializeOwned>(name: &str, value: Value) -> Result<T, 
 }
 
 /// The reply for a load or call that timed out or trapped.
-fn failure(kind: &str, error: &WasmError) -> HostReply {
+fn failure(kind: &str, message: &str) -> HostReply {
     HostReply {
-        value: json!({ "failure": { "kind": kind, "message": error.to_string() } }),
+        value: json!({ "failure": { "kind": kind, "message": message } }),
         bytes: None,
+    }
+}
+
+fn diagnostic(error: &WasmError) -> String {
+    match error {
+        WasmError::MemoryGrowthDenied { .. } | WasmError::HostcallFuel(_) => {
+            format!("{error}. Increase build.wasm.memoryLimitMb in rpp.config.ts")
+        }
+        _ => error.to_string(),
     }
 }
 

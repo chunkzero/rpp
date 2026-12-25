@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use wasmtime::component::{Linker, Resource, ResourceTable};
-use wasmtime::{StoreContextMut, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{ResourceLimiter, StoreContextMut, StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::p2::{subscribe, DynPollable, Pollable};
 use wasmtime_wasi::{
     async_trait, FsPerms, HostMonotonicClock, HostWallClock, WasiCtx, WasiCtxBuilder, WasiCtxView,
@@ -72,7 +72,8 @@ pub(crate) fn link_instant_subscriptions(linker: &mut Linker<StoreData>) -> wasm
 pub(crate) struct StoreData {
     pub(crate) wasi: WasiCtx,
     pub(crate) table: ResourceTable,
-    pub(crate) limits: StoreLimits,
+    limits: StoreLimits,
+    pub(crate) growth_denied: bool,
 }
 
 impl StoreData {
@@ -122,6 +123,7 @@ impl StoreData {
         Ok(Self {
             wasi: builder.build(),
             table: ResourceTable::new(),
+            growth_denied: false,
             limits: StoreLimitsBuilder::new()
                 .memory_size(memory_bytes)
                 .memories(8)
@@ -130,6 +132,44 @@ impl StoreData {
                 .instances(128)
                 .build(),
         })
+    }
+}
+
+impl ResourceLimiter for StoreData {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        let allowed = self.limits.memory_growing(current, desired, maximum)?;
+        // Preserve memory.grow's -1 result. Raising the host cap cannot help
+        // when the request also exceeds the module's own maximum.
+        if !allowed && maximum.is_none_or(|max| desired <= max) {
+            self.growth_denied = true;
+        }
+        Ok(allowed)
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        self.limits.table_growing(current, desired, maximum)
+    }
+
+    fn memories(&self) -> usize {
+        self.limits.memories()
+    }
+
+    fn tables(&self) -> usize {
+        self.limits.tables()
+    }
+
+    fn instances(&self) -> usize {
+        self.limits.instances()
     }
 }
 

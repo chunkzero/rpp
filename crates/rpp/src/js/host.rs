@@ -36,7 +36,7 @@ pub(super) struct JsHost<'a> {
     /// The final path and drop flag reported by the `file` call.
     pub(super) file: Option<(String, bool)>,
     #[cfg(feature = "wasm")]
-    components: Components,
+    pub(super) components: Components,
 }
 
 #[derive(Deserialize)]

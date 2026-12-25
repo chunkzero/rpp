@@ -61,8 +61,23 @@ pub enum Error {
     /// A guest call trapped.
     #[error("guest trapped: {0}")]
     Trap(#[source] wasmtime::Error),
+    /// The guest failed after the host denied a memory allocation.
+    #[error(
+        "linear memory growth beyond the {limit}-byte limit was denied during this call ({})",
+        .source.root_cause()
+    )]
+    MemoryGrowthDenied {
+        /// Maximum linear memory in bytes.
+        limit: usize,
+        /// The failure observed after the denial.
+        #[source]
+        source: wasmtime::Error,
+    },
+    /// Lifting guest data exhausted the per-call host allocation budget.
+    #[error("hostcall fuel exhausted while copying guest data to the host (limit {0} bytes)")]
+    HostcallFuel(usize),
     /// A guest call exceeded its deadline.
-    #[error("guest call timed out after {0:?}")]
+    #[error("execution deadline of {0:?} exceeded")]
     Timeout(std::time::Duration),
     /// Configuring a WASI preopen failed.
     #[error("failed to configure WASI directory {path}: {source}")]
