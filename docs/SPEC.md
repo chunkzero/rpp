@@ -112,8 +112,8 @@ export default defineConfig({
 ```
 
 - Keys are camelCase. `plugins` is an array of `{ plugin, options?, security?, permissions?,
-outputs? }`; `plugin` names an `rpp.json` dependency (`^[a-z0-9][a-z0-9_-]*$`). `plugin(name,
-options?, access?)` builds an entry, and a plugin's config factory (a `definePluginConfig`
+  outputs? }`; `plugin` names an `rpp.json` dependency (`^[a-z0-9][a-z0-9_-]*$`). `plugin(name,
+  options?, access?)` builds an entry, and a plugin's config factory (a `definePluginConfig`
   default export, imported as `plugin:<name>`) validates and normalizes its options first.
 - `rpp:config` provides `defineConfig`, `plugin`, `definePluginConfig` and the config types.
 - Every `.tsx` file rpp bundles or packs (config imports, plugins, discovered files) compiles with
@@ -336,7 +336,7 @@ export default definePlugin<{ pretty?: boolean }>({
 - `toml` — `parse(text)`, `stringify(value)`.
 - `components` — `load(name)` for components declared in `rpp.json`; see §5.
 - `process` — `run({ program, args?, env?, stdin?, cwd?, timeoutMs? }) -> { status, stdout,
-stderr }`. Requires `security: "trusted"` with the program in `permissions.process` and is
+  stderr }`. Requires `security: "trusted"` with the program in `permissions.process` and is
   only callable from the generator and hooks. The shorter of `timeoutMs` and the remaining
   execution deadline bounds stdin writing, process execution, and stdout/stderr draining,
   including inherited descendant pipes. RPP closes its pipes and terminates remaining members
@@ -658,7 +658,7 @@ pub fn run_packsquash(binary: &str, pack_dir: &Path, zip_path: &Path, options_fi
 - `rpp plugin pack [dir] [--out <dir>] [--json]` — bundles a plugin with `rpp.json` into
   `<name>-<version>.rpp.tgz` plus `<file>.sha256` (`<hex>  <file>`), written to `--out`
   (default: the plugin directory). `--json` prints `{name, version, rpp, description, file,
-sha256}` on stdout. `rpp.json` must set `rpp`. The archive holds the manifest with
+  sha256}` on stdout. `rpp.json` must set `rpp`. The archive holds the manifest with
   `entry: "dist/plugin.js"`, `config: "dist/config.js"`, each export at
   `dist/exports/<subpath>.js` and `dependencies` removed; `dist/**.js` with `.js.map` files
   (shared code in `dist/chunk-<hash>.js`); every `components` module; and, for TypeScript config
