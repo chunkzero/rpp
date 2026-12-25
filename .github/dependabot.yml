@@ -14,6 +14,15 @@ updates:
       # bincode 3.0.0 only contains a compile_error!.
       - dependency-name: bincode
         versions: [">=3"]
+      # Wasmtime, deno_core and notify use the older lines; moving first ships two copies.
+      - dependency-name: sha1
+        versions: [">=0.11"]
+      - dependency-name: sha2
+        versions: [">=0.11"]
+      - dependency-name: parking_lot
+        versions: [">=0.13"]
+      - dependency-name: walkdir
+        versions: [">=3"]
     # Each of the first three groups must move in lockstep. Dependencies match the first group.
     groups:
       rolldown-oxc:
