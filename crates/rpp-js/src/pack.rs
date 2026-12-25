@@ -354,15 +354,17 @@ fn declaration(path: &Path, source: &str) -> std::result::Result<Declaration, Ve
         .filter_map(|statement| statement.as_module_declaration())
     {
         match declaration {
-            ModuleDeclaration::ImportDeclaration(d) => specifiers.push(d.source.value.to_string()),
+            ModuleDeclaration::ImportDeclaration(d) => {
+                specifiers.push(d.source.value.display().to_string())
+            }
             ModuleDeclaration::ExportAllDeclaration(d) => {
-                specifiers.push(d.source.value.to_string());
+                specifiers.push(d.source.value.display().to_string());
             }
             ModuleDeclaration::ExportNamedDeclaration(d) => {
                 has_default |= d.specifiers.iter().any(|s| s.exported.name() == "default");
             }
             ModuleDeclaration::ExportFromDeclaration(d) => {
-                specifiers.push(d.source.value.to_string());
+                specifiers.push(d.source.value.display().to_string());
                 has_default |= d.specifiers.iter().any(|s| s.exported.name() == "default");
             }
             ModuleDeclaration::ExportDefaultDeclaration(_) => has_default = true,

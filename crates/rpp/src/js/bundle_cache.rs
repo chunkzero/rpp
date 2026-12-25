@@ -132,6 +132,7 @@ fn request_key(request: &BundleRequest) -> u64 {
     let mut writer = HashWriter::new();
     writer.write_str("rpp.js.bundle.v1");
     writer.write_str(env!("CARGO_PKG_VERSION"));
+    writer.write_str(rpp_js::ENGINE_VERSION);
     writer.write_str(&request.root.to_string_lossy());
     writer.write_str(&request.entry);
     for (specifier, text) in &request.virtual_modules {
