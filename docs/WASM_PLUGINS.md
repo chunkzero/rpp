@@ -91,7 +91,8 @@ artifacts at `<cache>/wasmtime/<key>.cwasm`, shared across projects.
 Per-instance memory and per-call time limits come from `build.wasm`
 (`memoryLimitMb`, `executionDeadlineSeconds`) in `rpp.config.ts`. The memory limit
 covers all of a component's memories together, and the time limit includes waiting,
-such as sleeping or reading files.
+such as sleeping or reading files. A file write that has started may still finish
+after its call times out.
 
 [`examples/plugins/grayscale-wasm`](../examples/plugins/grayscale-wasm) is a
 complete processor plugin with a Rust guest crate.

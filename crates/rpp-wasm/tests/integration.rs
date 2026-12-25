@@ -229,6 +229,45 @@ fn oversized_initial_memory_reports_the_cap() {
     ));
 }
 
+/// Tokio defers a zero-length wait to the scheduler of the runtime it is polled in.
+#[test]
+fn zero_wait_inside_another_runtime_returns_at_once() {
+    let component = small_component(
+        r#"(component
+            (import "wasi:io/poll@0.2.0" (instance $poll
+                (export "pollable" (type $p (sub resource)))
+                (export "[method]pollable.block" (func (param "self" (borrow $p))))))
+            (alias export $poll "pollable" (type $pollable))
+            (import "wasi:clocks/monotonic-clock@0.2.0" (instance $clock
+                (alias outer 1 $pollable (type $outer))
+                (export "pollable" (type $p (eq $outer)))
+                (export "subscribe-duration" (func (param "when" u64) (result (own $p))))))
+            (core func $subscribe (canon lower (func $clock "subscribe-duration")))
+            (core func $block (canon lower (func $poll "[method]pollable.block")))
+            (core module $m
+                (import "" "subscribe" (func $subscribe (param i64) (result i32)))
+                (import "" "block" (func $block (param i32)))
+                (func (export "wait") i64.const 0 call $subscribe call $block))
+            (core instance $i (instantiate $m (with "" (instance
+                (export "subscribe" (func $subscribe))
+                (export "block" (func $block))))))
+            (func (export "wait") (canon lift (core func $i "wait"))))"#,
+    );
+    let permissions = Permissions {
+        clocks: true,
+        ..Permissions::default()
+    };
+    let mut instance = component.instantiate(permissions).unwrap();
+    let outer = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let started = std::time::Instant::now();
+    outer
+        .block_on(async { instance.call_with_deadline("wait", &[], Duration::from_secs(10)) })
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
 #[test]
 fn memory_cap_covers_all_memories() {
     let component = small_component(
