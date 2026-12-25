@@ -95,6 +95,7 @@ export default defineConfig({
       "missing-model": "warn",
       "missing-texture": "warn",
       "unused-texture": "off",
+      "my-plugin/max-elements": "error", // a plugin's rule, as <plugin>/<rule>
     },
     ignore: [], // globs of pack files whose findings are left out
   },
@@ -213,6 +214,11 @@ pub enum ProcessOutcome { Unchanged, Modified, Dropped }
 
 pub struct ProcessorDef { pub name: String, pub patterns: Vec<String>, pub priority: i32 }
 
+pub struct RuleDef { pub name: String, pub patterns: Vec<String>, pub level: LintLevel }
+
+/// `failure` says why a rule stopped early.
+pub struct RuleReport { pub messages: Vec<String>, pub failure: Option<String> }
+
 /// Static, shareable description + instantiation. One per configured plugin.
 pub trait PluginFactory: Send + Sync {
     fn id(&self) -> &str;
@@ -222,6 +228,7 @@ pub trait PluginFactory: Send + Sync {
     /// Hash of everything per-file processors depend on; defaults to `cache_key()`.
     fn processor_key(&self) -> u64 { self.cache_key() }
     fn processors(&self) -> &[ProcessorDef];
+    fn rules(&self) -> &[RuleDef] { &[] }
     fn has_generator(&self) -> bool;
     /// Instantiate for one worker thread (V8 runtimes are per-worker).
     fn instantiate(&self) -> Result<Box<dyn PluginInstance>, Error>;
@@ -231,6 +238,8 @@ pub trait PluginFactory: Send + Sync {
 pub trait PluginInstance {
     /// Run one named processor over a file (mutates file in place).
     fn process(&mut self, processor: &str, file: &mut PackFile) -> Result<ProcessOutcome, Error>;
+    /// Run one lint rule over a final output file.
+    fn check(&mut self, rule: &str, file: &PackFile) -> Result<RuleReport, Error>;
     /// Run the generator phase (sequential, after all processing).
     fn generate(&mut self, ctx: &mut dyn GeneratorHost) -> Result<(), Error>;
     fn on_build_start(&mut self) -> Result<(), Error>;
@@ -301,6 +310,17 @@ export default definePlugin<{ pretty?: boolean }>({
     // Only clients on formats 46-54 see this file; rpp lists the overlay in pack.mcmeta.
     ctx.emitOverlay({ min: 46, max: 54 }, "assets/minecraft/shaders/core/text.vsh", legacyShader);
   },
+  // Lint rules: parallel, per matching file of the finished pack. Read-only.
+  rules: {
+    "max-elements": {
+      files: "assets/*/models/**/*.json", // glob or glob list; required
+      level: "warn", // optional default for projects: "off" | "warn" (default) | "error"
+      check(ctx, file) {
+        const count = JSON.parse(file.text).elements?.length ?? 0;
+        if (count > 100) ctx.report(`has ${count} elements`);
+      },
+    },
+  },
   onStart(ctx) {},
   onFinish(ctx, stats) {},
 });
@@ -334,7 +354,11 @@ export default definePlugin<{ pretty?: boolean }>({
   overlay entries are added after the last generator, so a generator reading `pack.mcmeta` sees
   it as generated from `rpp.config.ts` (or as an earlier generator overrode it), and a plugin
   that overrides `pack.mcmeta` while overlays exist fails the build.
-- Throwing fails the build with plugin/processor/file attribution. `onFinish` receives the
+- **rules** get a read-only `file` (`path`, `bytes`, `text`) and a `ctx` with
+  `report(message)`, which may be called several times; rpp adds the path and rule name. Like
+  processors they get no `ctx.discovered()` and cannot run processes. Rule names follow the plugin
+  id grammar. See §7 for how they run.
+- Except in rules, throwing fails the build with plugin/processor/file attribution. `onFinish` receives the
   build counts (`processed`, `cached`, `generated`, `dropped`).
 
 ### SDK modules
@@ -609,6 +633,14 @@ the pack's atlas sources. References to `minecraft` are not checked, since vanil
 them. The missing rules default to warnings because a server can load another pack that provides
 the target. `unused-texture` cannot see textures that only a server names, such as sprites in text
 components. `lint.ignore` globs match the pack path of the file a finding is about.
+
+Plugin rules run on the worker pool after the built-in ones. Their globs match the full output path
+and, in an overlay, the path below the overlay directory. `lint.rules` overrides a rule's own
+default level; naming a plugin or rule that doesn't exist is a config error. Results are cached in
+`.rpp/cache/lint-rules.bin` by plugin `processor_key`, rule, pack config, path and content hash, for
+plugins whose processors are cacheable. A rule that throws or times out reports that as a finding at
+its level, so a file one rule can't handle doesn't stop the build; failures are not cached. A plugin
+that fails to load still fails the build.
 
 `BuildResult.lint` lists the findings, errors first. They never fail the engine's build: the CLI
 fails `rpp build` before writing the release archive, and `rpp dev` only logs them. What the rules

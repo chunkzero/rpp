@@ -85,6 +85,8 @@ impl EngineBuilder {
         boundary::validate_layout(&config, &project_root)?;
         boundary::validate_destinations(&config, &project_root, &factories)?;
 
+        lint::validate_levels(&config, &factories, &project_root.join("rpp.config.ts"))?;
+
         let mut plugin_ids = BTreeSet::new();
         if let Some(factory) = factories
             .iter()
@@ -130,7 +132,7 @@ pub struct Engine {
     compiled: Vec<CompiledProcessor>,
     /// Compiled `overrides` globs, parallel to `factories`.
     overrides: Vec<GlobSet>,
-    /// Worker threads reused across builds (see `file_phase`).
+    /// Worker threads reused across builds (see `take_pool`).
     pool: parking_lot::Mutex<Option<worker::WorkerPool>>,
 }
 
@@ -210,12 +212,7 @@ impl Engine {
         for instance in &mut instances {
             instance.on_build_finish(&session.stats)?;
         }
-        let findings = lint::check(
-            &self.config.lint,
-            &session.output,
-            &session.store,
-            &self.cache_dir.join("lint.bin"),
-        )?;
+        let findings = lint::check(&session)?;
         finish(session, findings)
     }
 
@@ -231,6 +228,23 @@ impl Engine {
             .iter()
             .map(|factory| factory.instantiate())
             .collect()
+    }
+
+    /// The pool in `slot`, or a new one. Return it to the slot only after receiving every
+    /// result, so a failed phase cannot leave results for the next one.
+    fn take_pool(
+        &self,
+        slot: &mut Option<worker::WorkerPool>,
+        store: &ObjectStore,
+    ) -> worker::WorkerPool {
+        slot.take().unwrap_or_else(|| {
+            let context = worker::WorkerContext {
+                factories: Arc::clone(&self.factories),
+                store: store.clone(),
+                output_dir: self.output.clone(),
+            };
+            worker::WorkerPool::new(self.worker_count(), Arc::new(context))
+        })
     }
 
     fn manifest_path(&self) -> PathBuf {

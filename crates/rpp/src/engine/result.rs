@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::config::{LintLevel, LintRule};
+use crate::config::LintLevel;
 
 /// What changed on disk during a build.
 ///
@@ -30,8 +30,8 @@ pub struct ExternalChangeReport {
 /// One problem a lint rule found in the built pack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LintFinding {
-    /// The rule that found it.
-    pub rule: LintRule,
+    /// The rule that found it: a built-in name, or `<plugin>/<rule>`.
+    pub rule: String,
     /// The rule's level, never [`LintLevel::Off`].
     pub level: LintLevel,
     /// The pack file it is about.

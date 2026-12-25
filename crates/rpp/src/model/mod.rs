@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use crate::config::FormatRange;
+use crate::config::{FormatRange, LintLevel};
 use crate::error::Result;
 
 /// A file flowing through the pipeline.
@@ -53,6 +53,26 @@ pub struct ProcessorDef {
     pub priority: i32,
 }
 
+/// A lint rule declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleDef {
+    /// Rule name (unique within a plugin); projects configure it as `<plugin>/<name>`.
+    pub name: String,
+    /// Glob patterns selecting which output files this rule checks.
+    pub patterns: Vec<String>,
+    /// The level when the project sets none.
+    pub level: LintLevel,
+}
+
+/// What a lint rule reported about one file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RuleReport {
+    /// The problems it found.
+    pub messages: Vec<String>,
+    /// Why the rule stopped early, including any language-level traceback.
+    pub failure: Option<String>,
+}
+
 /// Aggregate build statistics handed to `on_build_finish`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BuildStats {
@@ -80,6 +100,11 @@ pub trait PluginFactory: Send + Sync {
     }
     /// The processors this plugin declares.
     fn processors(&self) -> &[ProcessorDef];
+    /// The lint rules this plugin declares. Their cached results follow `processor_key` and
+    /// `cacheable_processors`.
+    fn rules(&self) -> &[RuleDef] {
+        &[]
+    }
     /// Whether this plugin has a generator phase.
     fn has_generator(&self) -> bool;
     /// Whether per-file processor results may be served from cache.
@@ -112,6 +137,11 @@ pub trait PluginFactory: Send + Sync {
 pub trait PluginInstance {
     /// Run one named processor over a file, mutating it in place.
     fn process(&mut self, processor: &str, file: &mut PackFile) -> Result<ProcessOutcome>;
+    /// Run one named lint rule over a final output file. An error means the plugin could not
+    /// be loaded; a rule that fails says so in its report.
+    fn check(&mut self, _rule: &str, _file: &PackFile) -> Result<RuleReport> {
+        Ok(RuleReport::default())
+    }
     /// Run the generator phase (sequential, after all processing).
     fn generate(&mut self, host: &mut dyn GeneratorHost) -> Result<()>;
     /// Lifecycle hook fired before processing begins.

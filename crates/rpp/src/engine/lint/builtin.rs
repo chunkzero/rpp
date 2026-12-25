@@ -1,22 +1,19 @@
-//! Built-in checks of the final pack output.
+//! The built-in rules.
 //!
 //! References to the `minecraft` namespace are not checked: the target may be vanilla.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::path::Path;
 
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::cache::ObjectStore;
-use crate::config::{LintConfig, LintLevel, LintRule};
-use crate::error::{Error, Result};
-use crate::util::glob::GlobSet;
+use crate::config::LintRule;
 use crate::util::versioned::{self, Versioned};
 
-use super::output::{OutputContent, OutputSet};
-use super::result::LintFinding;
+use super::super::output::OutputContent;
+use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 enum Kind {
@@ -62,22 +59,19 @@ impl Versioned for Cache {
     }
 }
 
-/// The findings of every enabled rule: errors first, then by path.
+/// Report what the enabled built-in rules find in the output of `session`.
 ///
 /// A target counts as present in the pack root or in any overlay.
-pub(super) fn check(
-    config: &LintConfig,
-    output: &OutputSet,
-    store: &ObjectStore,
-    cache_path: &Path,
-) -> Result<Vec<LintFinding>> {
+pub(super) fn check(session: &BuildSession<'_>, findings: &mut Findings) -> Result<()> {
+    let config: &LintConfig = &session.engine.config.lint;
+    let (output, store) = (&session.output, &session.store);
+    let cache_path = &session.engine.cache_dir.join("lint.bin");
     if LintRule::ALL
         .iter()
         .all(|rule| config.level(*rule) == LintLevel::Off)
     {
-        return Ok(Vec::new());
+        return Ok(());
     }
-    let ignored = GlobSet::new(&config.ignore).map_err(Error::Build)?;
     let present: HashSet<&str> = output.files().keys().filter_map(|p| asset(p)).collect();
     let mut sprites = Sprites::default();
     let mut previous = match versioned::load::<Cache>(cache_path) {
@@ -112,17 +106,8 @@ pub(super) fn check(
         checked.push((path, key));
     }
 
-    let mut findings = Vec::new();
-    let mut report = |rule, path: &str, message| {
-        let level = config.level(rule);
-        if level != LintLevel::Off && !ignored.is_match(path) {
-            findings.push(LintFinding {
-                rule,
-                level,
-                path: path.to_owned(),
-                message,
-            });
-        }
+    let mut report = |rule: LintRule, path: &str, message| {
+        findings.report(rule.name(), config.level(rule), path, message);
     };
     for (path, key) in &checked {
         let facts = &files[key];
@@ -165,11 +150,9 @@ pub(super) fn check(
             }
         }
     }
-    findings.sort_by(|a, b| b.level.cmp(&a.level).then_with(|| a.path.cmp(&b.path)));
 
     let version = Cache::VERSION;
-    versioned::save(cache_path, &Cache { version, files })?;
-    Ok(findings)
+    versioned::save(cache_path, &Cache { version, files })
 }
 
 /// The path of a texture below `assets/`.

@@ -11,7 +11,7 @@ use crate::engine::cache_replay::cached_outputs;
 use crate::engine::keys::ChainStep;
 use crate::engine::output::OutputContent;
 use crate::error::{Error, Result};
-use crate::model::{PackFile, PluginFactory, PluginInstance, ProcessOutcome};
+use crate::model::{PackFile, PluginFactory, PluginInstance, ProcessOutcome, RuleReport};
 use crate::source::SourceFile;
 use crate::util::path::validate_relative;
 
@@ -23,7 +23,41 @@ pub(crate) struct WorkerContext {
     pub(crate) output_dir: PathBuf,
 }
 
-/// A unit of work: one source file, its processor chain, and its reusable cache entry.
+/// A unit of work.
+pub(crate) enum Task {
+    Process(Job),
+    Check(CheckJob),
+}
+
+/// The result of a [`Task`] of the same kind.
+pub(crate) enum TaskResult {
+    Process(JobResult),
+    Check(CheckResult),
+}
+
+/// A lint rule of the plugin at `plugin_index`.
+#[derive(Clone)]
+pub(crate) struct RuleRef {
+    pub(crate) plugin_index: usize,
+    pub(crate) name: String,
+}
+
+/// One output file and the lint rules to run on it.
+pub(crate) struct CheckJob {
+    /// Identifies the job in its result.
+    pub(crate) job: usize,
+    pub(crate) path: String,
+    pub(crate) content: OutputContent,
+    pub(crate) rules: Vec<RuleRef>,
+}
+
+/// One report per rule of a [`CheckJob`], in order.
+pub(crate) struct CheckResult {
+    pub(crate) job: usize,
+    pub(crate) reports: Result<Vec<RuleReport>>,
+}
+
+/// One source file, its processor chain, and its reusable cache entry.
 pub(crate) struct Job {
     pub(crate) source: SourceFile,
     /// The ordered processor chain.
@@ -55,18 +89,18 @@ pub(crate) struct JobResult {
 /// A pool of worker threads, each holding live plugin instances.
 pub(crate) struct WorkerPool {
     workers: Vec<JoinHandle<()>>,
-    job_tx: Option<Sender<Job>>,
-    result_rx: Receiver<JobResult>,
+    job_tx: Option<Sender<Task>>,
+    result_rx: Receiver<TaskResult>,
 }
 
 impl WorkerPool {
     /// Spawn `count` workers.
     ///
     /// Each worker instantiates a factory on its own thread (plugin runtimes are per-worker)
-    /// the first time a chain uses it; an instantiation error fails that job.
+    /// the first time a task uses it; an instantiation error fails that job.
     pub(crate) fn new(count: usize, context: Arc<WorkerContext>) -> Self {
-        let (job_tx, job_rx) = bounded::<Job>(count);
-        let (result_tx, result_rx) = bounded::<JobResult>(count);
+        let (job_tx, job_rx) = bounded::<Task>(count);
+        let (result_tx, result_rx) = bounded::<TaskResult>(count);
 
         let mut workers = Vec::with_capacity(count);
         for _ in 0..count {
@@ -86,16 +120,16 @@ impl WorkerPool {
     }
 
     /// Submit a job to the pool.
-    pub(crate) fn submit(&self, job: Job) -> Result<()> {
+    pub(crate) fn submit(&self, task: Task) -> Result<()> {
         self.job_tx
             .as_ref()
             .ok_or_else(|| Error::Build("worker pool already shut down".into()))?
-            .send(job)
+            .send(task)
             .map_err(|_| Error::Build("worker pool disconnected".into()))
     }
 
     /// Receive the next result, blocking until one is available.
-    pub(crate) fn recv(&self) -> Option<JobResult> {
+    pub(crate) fn recv(&self) -> Option<TaskResult> {
         self.result_rx.recv().ok()
     }
 }
@@ -111,17 +145,56 @@ impl Drop for WorkerPool {
     }
 }
 
-fn worker_loop(job_rx: &Receiver<Job>, result_tx: &Sender<JobResult>, context: &WorkerContext) {
+fn worker_loop(job_rx: &Receiver<Task>, result_tx: &Sender<TaskResult>, context: &WorkerContext) {
     // Live instances by factory position, created on first use.
     let mut instances: Vec<Option<Box<dyn PluginInstance>>> =
         context.factories.iter().map(|_| None).collect();
-    while let Ok(job) = job_rx.recv() {
-        let rel = job.source.rel.clone();
-        let outcome = run_job(context, &mut instances, job);
-        if result_tx.send(JobResult { rel, outcome }).is_err() {
+    while let Ok(task) = job_rx.recv() {
+        let result = match task {
+            Task::Process(job) => TaskResult::Process(JobResult {
+                rel: job.source.rel.clone(),
+                outcome: run_job(context, &mut instances, job),
+            }),
+            Task::Check(job) => TaskResult::Check(CheckResult {
+                job: job.job,
+                reports: run_checks(context, &mut instances, job),
+            }),
+        };
+        if result_tx.send(result).is_err() {
             break;
         }
     }
+}
+
+/// The worker's instance of the plugin at `index`, created on first use.
+fn instance<'a>(
+    factories: &[Arc<dyn PluginFactory>],
+    instances: &'a mut [Option<Box<dyn PluginInstance>>],
+    index: usize,
+) -> Result<&'a mut Box<dyn PluginInstance>> {
+    match &mut instances[index] {
+        Some(instance) => Ok(instance),
+        slot => Ok(slot.insert(factories[index].instantiate()?)),
+    }
+}
+
+/// Run every rule of `job` on its file.
+fn run_checks(
+    context: &WorkerContext,
+    instances: &mut [Option<Box<dyn PluginInstance>>],
+    job: CheckJob,
+) -> Result<Vec<RuleReport>> {
+    let contents = job
+        .content
+        .load_bytes(&context.store)
+        .ok_or_else(|| Error::Build(format!("missing contents of `{}`", job.path)))?;
+    let file = PackFile::new(job.path, contents);
+    job.rules
+        .iter()
+        .map(|rule| {
+            instance(&context.factories, instances, rule.plugin_index)?.check(&rule.name, &file)
+        })
+        .collect()
 }
 
 /// Serve the job from its cache entry, or run its chain and store the result.
@@ -166,10 +239,7 @@ fn run_chain(
     mut file: PackFile,
 ) -> Result<Option<PackFile>> {
     for step in chain {
-        let instance = match &mut instances[step.plugin_index] {
-            Some(instance) => instance,
-            slot => slot.insert(factories[step.plugin_index].instantiate()?),
-        };
+        let instance = instance(factories, instances, step.plugin_index)?;
         let outcome = instance.process(&step.processor, &mut file)?;
         if let Err(message) = validate_relative(&file.path) {
             return Err(Error::Processor {
@@ -203,7 +273,7 @@ mod tests {
         for index in 0..3 {
             let abs = dir.path().join(format!("{index}.txt"));
             std::fs::write(&abs, b"x").unwrap();
-            pool.submit(Job {
+            pool.submit(Task::Process(Job {
                 source: SourceFile {
                     rel: format!("{index}.txt"),
                     abs,
@@ -212,7 +282,7 @@ mod tests {
                 },
                 chain: Vec::new(),
                 cached: None,
-            })
+            }))
             .unwrap();
         }
         // Shutdown must unblock workers even when the caller never receives.

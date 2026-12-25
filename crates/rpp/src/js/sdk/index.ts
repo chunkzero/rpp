@@ -104,8 +104,37 @@ export interface Processor<Options = unknown> {
   run(ctx: Context<Options>, file: File): void | Promise<void>;
 }
 
+/** A file of the finished pack, as lint rules see it. */
+export interface RuleFile {
+  /** Relative, forward-slash output path, including any overlay directory. */
+  readonly path: string;
+  readonly bytes: Uint8Array;
+  /** `bytes` decoded as UTF-8. */
+  readonly text: string;
+}
+
+/** Available to lint rules. */
+export interface RuleContext<Options = unknown> extends Context<Options> {
+  /** Report a problem with the file. rpp adds the file's path and the rule's name. */
+  report(message: string): void;
+}
+
+export interface Rule<Options = unknown> {
+  /** Globs selecting the files this rule checks. They also match inside pack overlays. */
+  files: string | readonly string[];
+  /** The level when the project sets none in `lint.rules`. Defaults to `"warn"`. */
+  level?: "off" | "warn" | "error";
+  /**
+   * Check one file. Results are cached until the file, the plugin or its options change.
+   * Throwing reports a problem with the file at the rule's level.
+   */
+  check(ctx: RuleContext<Options>, file: RuleFile): void | Promise<void>;
+}
+
 export interface Plugin<Options = unknown> {
   processors?: Record<string, Processor<Options>>;
+  /** Lint rules run on the finished pack. Projects configure them as `<plugin>/<rule>`. */
+  rules?: Record<string, Rule<Options>>;
   generate?(ctx: GeneratorContext<Options>): void | Promise<void>;
   onStart?(ctx: HookContext<Options>): void | Promise<void>;
   onFinish?(ctx: HookContext<Options>, stats: BuildStats): void | Promise<void>;

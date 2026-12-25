@@ -4,7 +4,7 @@ use std::path::{Component, Path};
 
 use serde_json::Value;
 
-use super::{Config, FormatRange, PackConfig, PluginConfig, SecurityMode};
+use super::{Config, FormatRange, LintConfig, LintRule, PackConfig, PluginConfig, SecurityMode};
 use crate::error::{Error, Result};
 use crate::manifest::{is_valid_id, ID_GRAMMAR};
 use crate::util::glob::GlobSet;
@@ -30,7 +30,7 @@ impl Config {
             ));
         }
         self.pack.validate().map_err(&fail)?;
-        GlobSet::new(&self.lint.ignore).map_err(|e| fail(format!("`lint.ignore`: {e}")))?;
+        self.lint.validate().map_err(&fail)?;
         for plugin in &self.plugins {
             plugin.validate(path)?;
         }
@@ -72,6 +72,26 @@ impl Config {
             ));
         }
         Ok(())
+    }
+}
+
+impl LintConfig {
+    /// Check the globs and built-in rule names. Plugin rules are only known once plugins load.
+    fn validate(&self) -> std::result::Result<(), String> {
+        GlobSet::new(&self.ignore).map_err(|e| format!("`lint.ignore`: {e}"))?;
+        let builtin = LintRule::ALL.map(LintRule::name);
+        match self
+            .rules
+            .keys()
+            .find(|rule| !rule.contains('/') && !builtin.contains(&rule.as_str()))
+        {
+            Some(rule) => Err(format!(
+                "`lint.rules` has no rule `{rule}`; the built-in rules are `{}`, and plugin rules \
+                 are named `<plugin>/<rule>`",
+                builtin.join("`, `")
+            )),
+            None => Ok(()),
+        }
     }
 }
 

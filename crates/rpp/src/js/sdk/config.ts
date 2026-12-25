@@ -75,6 +75,8 @@ export interface LintConfig {
     "missing-texture"?: LintLevel;
     /** A block or item texture is used by no model or font. Defaults to `"off"`. */
     "unused-texture"?: LintLevel;
+    /** A rule declared by a plugin, as `<plugin>/<rule>`. */
+    [rule: `${string}/${string}`]: LintLevel;
   };
   /** Globs of pack files whose problems are not reported. */
   ignore?: string[];

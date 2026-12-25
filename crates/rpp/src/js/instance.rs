@@ -11,7 +11,7 @@ use super::host::{JsHost, Phase};
 use super::log;
 use crate::error::{Error, Result};
 use crate::model::{
-    BuildStats, GeneratorHost, PackFile, PluginFactory, PluginInstance, ProcessOutcome,
+    BuildStats, GeneratorHost, PackFile, PluginFactory, PluginInstance, ProcessOutcome, RuleReport,
 };
 use crate::util::hash::HashWriter;
 
@@ -62,8 +62,8 @@ fn render(error: &rpp_js::Error) -> String {
 }
 
 pub(super) struct JsPluginInstance {
-    /// The runtime for processors; module state persists between files.
-    processor_runtime: Option<Runtime>,
+    /// The runtime for processors and lint rules; module state persists between files.
+    file_runtime: Option<Runtime>,
     factory: JsPluginFactory,
     cancellation: Cancellation,
     // Runtimes must drop before their engine.
@@ -78,7 +78,7 @@ impl JsPluginInstance {
             message,
         })?;
         let mut instance = Self {
-            processor_runtime: None,
+            file_runtime: None,
             factory,
             cancellation: Cancellation::new(),
             engine,
@@ -87,7 +87,7 @@ impl JsPluginInstance {
             return Ok(instance);
         }
         match instance.load_runtime() {
-            Ok(runtime) => instance.processor_runtime = Some(runtime),
+            Ok(runtime) => instance.file_runtime = Some(runtime),
             Err(Failure::Load(message) | Failure::Call(message)) => {
                 return Err(Error::PluginLoad {
                     plugin: id,
@@ -189,6 +189,16 @@ impl JsPluginInstance {
             .map(drop)
     }
 
+    /// The runtime kept from the last file, or a new one.
+    fn take_file_runtime(&mut self) -> Result<Runtime> {
+        match self.file_runtime.take() {
+            Some(runtime) => Ok(runtime),
+            None => self.load_runtime().map_err(|failure| match failure {
+                Failure::Load(message) | Failure::Call(message) => self.load_error(message),
+            }),
+        }
+    }
+
     fn load_error(&self, message: String) -> Error {
         Error::PluginLoad {
             plugin: self.id().to_string(),
@@ -207,12 +217,7 @@ impl PluginInstance for JsPluginInstance {
             message,
         };
         let clock = self.clock(&[self.id(), processor, &file.path]);
-        let mut runtime = match self.processor_runtime.take() {
-            Some(runtime) => runtime,
-            None => self.load_runtime().map_err(|failure| match failure {
-                Failure::Load(message) | Failure::Call(message) => self.load_error(message),
-            })?,
-        };
+        let mut runtime = self.take_file_runtime()?;
 
         let original = std::mem::take(&mut file.contents);
         let mut host = self.factory.shared().host(Phase::Processor, None);
@@ -225,7 +230,7 @@ impl PluginInstance for JsPluginInstance {
             &mut host,
         );
         if !runtime.is_terminated() {
-            self.processor_runtime = Some(runtime);
+            self.file_runtime = Some(runtime);
         }
         let output = match result {
             Ok(output) => output,
@@ -249,6 +254,28 @@ impl PluginInstance for JsPluginInstance {
         } else {
             ProcessOutcome::Unchanged
         })
+    }
+
+    fn check(&mut self, rule: &str, file: &PackFile) -> Result<RuleReport> {
+        let clock = self.clock(&[self.id(), rule, &file.path]);
+        let mut runtime = self.take_file_runtime()?;
+        let mut host = self.factory.shared().host(Phase::Rule, None);
+        let result = self.call(
+            &mut runtime,
+            "check",
+            json!({ "rule": rule, "path": file.path }),
+            Some(file.contents.clone()),
+            clock,
+            &mut host,
+        );
+        let messages = std::mem::take(&mut host.reports);
+        if !runtime.is_terminated() {
+            self.file_runtime = Some(runtime);
+        }
+        let failure = result.err().map(|failure| match failure {
+            Failure::Load(message) | Failure::Call(message) => message,
+        });
+        Ok(RuleReport { messages, failure })
     }
 
     fn generate(&mut self, host: &mut dyn GeneratorHost) -> Result<()> {

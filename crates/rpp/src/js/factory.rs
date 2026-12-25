@@ -16,10 +16,10 @@ use super::discover::Discovery;
 use super::host::{JsHost, Phase};
 use super::instance::{self, JsPluginInstance};
 use super::{keys, runtime_limits};
-use crate::config::{Config, PackConfig, PluginConfig};
+use crate::config::{Config, LintLevel, PackConfig, PluginConfig};
 use crate::error::{Error, Result};
-use crate::manifest::PluginManifest;
-use crate::model::{GeneratorHost, PluginFactory, PluginInstance, ProcessorDef};
+use crate::manifest::{is_valid_id, PluginManifest, ID_GRAMMAR};
+use crate::model::{GeneratorHost, PluginFactory, PluginInstance, ProcessorDef, RuleDef};
 use crate::util::glob::GlobSet;
 use crate::util::versioned::Versioned;
 
@@ -55,6 +55,7 @@ pub(super) struct Shared {
     pub(super) limits: Limits,
     pub(super) access: RuntimeAccess,
     processors: Vec<ProcessorDef>,
+    rules: Vec<RuleDef>,
     pub(super) handlers: Handlers,
     processor_key: u64,
     cache_key: u64,
@@ -94,6 +95,7 @@ impl Versioned for DescribeCacheEntry {
 #[derive(Deserialize)]
 struct Description {
     processors: Vec<ProcessorDescription>,
+    rules: Vec<RuleDescription>,
     #[serde(flatten)]
     handlers: Handlers,
 }
@@ -105,9 +107,16 @@ struct ProcessorDescription {
     priority: i32,
 }
 
+#[derive(Deserialize)]
+struct RuleDescription {
+    name: String,
+    files: Vec<String>,
+    level: LintLevel,
+}
+
 impl JsPluginFactory {
     /// Read `rpp.json` in `spec.dir`, bundle its entry, evaluate it once under
-    /// `build.limits` to read its processors and handlers, and compute the cache keys.
+    /// `build.limits` to read its processors, lint rules and handlers, and compute the cache keys.
     ///
     /// When the manifest declares `discover` patterns, the files they match under
     /// `build.source` are bundled with the plugin and exposed through
@@ -176,6 +185,7 @@ impl JsPluginFactory {
         })
         .map_err(&load_error)?;
         let processors = processor_defs(description.processors).map_err(&load_error)?;
+        let rules = rule_defs(description.rules).map_err(&load_error)?;
 
         Ok(Self {
             shared: Arc::new(Shared {
@@ -186,6 +196,7 @@ impl JsPluginFactory {
                 limits,
                 access,
                 processors,
+                rules,
                 handlers: description.handlers,
                 processor_key,
                 discovery,
@@ -226,6 +237,10 @@ impl PluginFactory for JsPluginFactory {
 
     fn processors(&self) -> &[ProcessorDef] {
         &self.shared.processors
+    }
+
+    fn rules(&self) -> &[RuleDef] {
+        &self.shared.rules
     }
 
     fn has_generator(&self) -> bool {
@@ -359,6 +374,23 @@ fn processor_defs(
                 name: d.name,
                 patterns: d.files,
                 priority: d.priority,
+            })
+        })
+        .collect()
+}
+
+fn rule_defs(descriptions: Vec<RuleDescription>) -> std::result::Result<Vec<RuleDef>, String> {
+    descriptions
+        .into_iter()
+        .map(|d| {
+            if !is_valid_id(&d.name) {
+                return Err(format!("rule name `{}` must match {ID_GRAMMAR}", d.name));
+            }
+            GlobSet::new(&d.files).map_err(|e| format!("rule `{}`: {e}", d.name))?;
+            Ok(RuleDef {
+                name: d.name,
+                patterns: d.files,
+                level: d.level,
             })
         })
         .collect()

@@ -46,7 +46,7 @@ pub(super) fn report(findings: &[LintFinding], shown: usize) {
 }
 
 pub(super) fn line(finding: &LintFinding) -> String {
-    format!("{} ({})", finding.message, finding.rule.name())
+    format!("{} ({})", finding.message, finding.rule)
 }
 
 /// The summary of `count` findings that are not shown.

@@ -15,10 +15,11 @@ mod validate;
 
 pub use schema::{
     BuildConfig, Config, DevConfig, FilterPattern, FormatRange, LanguageConfig, LimitsConfig,
-    LintConfig, LintLevel, LintRule, OverlayConfig, PackConfig, PluginConfig, PluginPermissions,
-    PngSetting, SecurityMode, SquashConfig, SquashEngine, WasmConfig,
+    LintConfig, LintLevel, OverlayConfig, PackConfig, PluginConfig, PluginPermissions, PngSetting,
+    SecurityMode, SquashConfig, SquashEngine, WasmConfig,
 };
 
+pub(crate) use schema::LintRule;
 pub(crate) use validate::{is_overlay_directory, validate_format};
 
 impl Config {
