@@ -39,6 +39,9 @@ updates:
     directory: /integrations/jvm
     schedule:
       interval: monthly
+    ignore:
+      # Its version names a Minecraft version, which is chosen by hand to match other projects.
+      - dependency-name: net.minestom:minestom
     groups:
       gradle:
         patterns: ["*"]
