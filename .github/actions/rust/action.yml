@@ -1,0 +1,57 @@
+name: Set up Rust
+description: Install the Rust toolchain and just pinned in mise.toml, and restore the Cargo cache.
+
+inputs:
+  components:
+    description: Extra rustup components, comma-separated.
+    default: ""
+  targets:
+    description: Extra rustup targets, comma-separated.
+    default: ""
+  just:
+    description: Install just.
+    default: "true"
+  cache-key:
+    description: Cache key shared by jobs that build the same way. Empty disables the Cargo cache.
+    default: ""
+  save-cache:
+    description: Save the Cargo cache after the job. Defaults to pushes to main only.
+    default: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+  v8-profile:
+    description: Target profile directory (debug or release) whose prebuilt V8 library to restore.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - id: pins
+      shell: bash
+      run: |
+        rust=$(sed -n 's/^rust = { version = "\([^"]*\)".*/\1/p' mise.toml)
+        just=$(sed -n 's/^just = "\([^"]*\)".*/\1/p' mise.toml)
+        if [ -z "$rust" ] || [ -z "$just" ]; then
+          echo "::error::Could not read the rust and just pins from mise.toml"
+          exit 1
+        fi
+        echo "rust=$rust" >> "$GITHUB_OUTPUT"
+        echo "just=$just" >> "$GITHUB_OUTPUT"
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ steps.pins.outputs.rust }}
+        components: ${{ inputs.components }}
+        targets: ${{ inputs.targets }}
+    - if: inputs.just == 'true'
+      uses: taiki-e/install-action@v2
+      with:
+        tool: just@${{ steps.pins.outputs.just }}
+    - if: inputs.cache-key != ''
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        save-if: ${{ inputs.save-cache }}
+        cache-on-failure: true
+        cache-bin: false
+        cache-directories: ~/.cargo/.rusty_v8
+    - if: inputs.v8-profile != ''
+      shell: bash
+      run: bash .github/scripts/v8-archive.sh "target/${{ inputs.v8-profile }}"
