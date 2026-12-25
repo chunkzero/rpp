@@ -46,7 +46,7 @@ sh install.sh "$version"
 This installs into `~/.local/share/rpp/<version>` and links `~/.local/bin/rpp`. Set
 `RPP_INSTALL_DIR` to use another prefix.
 
-On other platforms, build from source with Rust 1.96 or newer:
+On other platforms, build from source with Rust 1.100 or newer:
 
 ```bash
 cargo install --locked --git https://github.com/chunkzero/rpp rpp-cli
