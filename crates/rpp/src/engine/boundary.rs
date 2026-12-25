@@ -16,22 +16,22 @@ pub(super) fn checked_path(base: &Path, path: &Path) -> Result<PathBuf> {
 /// Checks many paths below one base, examining each shared ancestor once.
 ///
 /// Only use it while nothing below `base` is being mutated.
-pub(super) struct BoundaryChecker<'a> {
-    base: &'a Path,
+pub(super) struct BoundaryChecker {
+    base: PathBuf,
     checked: HashSet<PathBuf>,
 }
 
-impl<'a> BoundaryChecker<'a> {
-    pub(super) fn new(base: &'a Path) -> Self {
+impl BoundaryChecker {
+    pub(super) fn new(base: &Path) -> Self {
         Self {
-            base,
+            base: base.to_path_buf(),
             checked: HashSet::new(),
         }
     }
 
     /// Like [`checked_path`], skipping components already checked by this checker.
     pub(super) fn check(&mut self, path: &Path) -> Result<PathBuf> {
-        let base = self.base;
+        let base = self.base.as_path();
         // Every checked path's ancestors are checked too, so a known directory needs no walk.
         let joined = base.join(path);
         if self.checked.contains(&joined) {

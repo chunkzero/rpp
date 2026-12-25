@@ -121,7 +121,8 @@ impl JsPluginFactory {
     /// Top-level side effects of discovered modules are not tracked for processors.
     ///
     /// A plugin without permissions reuses its `describe` result from `.rpp/cache/describe` while
-    /// the generator key, `build.limits` and `build.wasm` are unchanged, without evaluating it.
+    /// the processor key, `build.limits` and `build.wasm` are unchanged, without evaluating it.
+    /// A discovered module that throws then fails the first hook that loads the bundle.
     ///
     /// # Errors
     ///
@@ -169,7 +170,7 @@ impl JsPluginFactory {
         let cache_key = keys::cache_key(processor_key, &bundle);
         let describe_key = access
             .is_deterministic()
-            .then(|| keys::describe_key(cache_key, limits, &config.build.wasm));
+            .then(|| keys::describe_key(processor_key, limits, &config.build.wasm));
         let description = cached_description(&cache_dir, &id, describe_key, || {
             describe(&id, &bundle, limits, &access)
         })
@@ -411,6 +412,10 @@ export default definePlugin({ processors: { [name]: { files: "**/*", run() {} } 
     }
 
     fn processor_names(root: &Path) -> Vec<String> {
+        processor_names_in(root, root)
+    }
+
+    fn processor_names_in(project: &Path, dir: &Path) -> Vec<String> {
         let config = Config::new("test-pack", 34);
         let plugin = PluginConfig {
             package: "ts-test".into(),
@@ -420,8 +425,8 @@ export default definePlugin({ processors: { [name]: { files: "**/*", run() {} } 
             outputs: BTreeMap::new(),
         };
         let factory = JsPluginFactory::load(JsPluginSpec {
-            dir: root,
-            project_root: root,
+            dir,
+            project_root: project,
             config: &config,
             plugin: &plugin,
             #[cfg(feature = "wasm")]
@@ -445,6 +450,34 @@ export default definePlugin({ processors: { [name]: { files: "**/*", run() {} } 
 
         write_processor_name(dir.path(), "second");
         assert_eq!(processor_names(dir.path()), ["second"]);
+        assert_eq!(descriptions(), 2);
+    }
+
+    #[test]
+    fn discovered_modules_keep_the_description() {
+        let project = tempfile::tempdir().unwrap();
+        let dir = project.path().join("plugin");
+        write_plugin(&dir);
+        write(
+            &dir,
+            "rpp.json",
+            r#"{ "name": "ts-test", "version": "1.0.0", "entry": "src/plugin.ts",
+                 "discover": { "windows": "**/window.ts" } }"#,
+        );
+        for title in ["one", "two"] {
+            write(
+                project.path(),
+                "src/shop/window.ts",
+                &format!("export const title = \"{title}\";\n"),
+            );
+            assert_eq!(processor_names_in(project.path(), &dir), ["first"]);
+        }
+        write(project.path(), "src/bank/window.ts", "export {};\n");
+        assert_eq!(processor_names_in(project.path(), &dir), ["first"]);
+        assert_eq!(descriptions(), 1);
+
+        write_processor_name(&dir, "second");
+        assert_eq!(processor_names_in(project.path(), &dir), ["second"]);
         assert_eq!(descriptions(), 2);
     }
 

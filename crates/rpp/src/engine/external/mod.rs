@@ -10,7 +10,7 @@ use crate::cache::{Manifest, ObjectStore};
 use crate::config::Config;
 use crate::error::{Error, Result};
 
-use self::ownership::{OwnedOutput, OwnershipManifest};
+use self::ownership::{Destinations, OwnedOutput, OwnershipManifest};
 use super::result::ExternalChangeReport;
 
 /// Staged writes and durable recovery ownership for one external publication.
@@ -39,9 +39,10 @@ impl PublicationPlan {
         store: &ObjectStore,
     ) -> Result<Self> {
         let previous = OwnershipManifest::load(project_root)?;
-        let next = OwnershipManifest::from_build(config, project_root, next_build)?;
-        let previous_by_path = previous.by_path(config, project_root)?;
-        let next_by_path = next.by_path(config, project_root)?;
+        let mut destinations = Destinations::new(config, project_root);
+        let next = OwnershipManifest::from_build(&mut destinations, next_build)?;
+        let previous_by_path = previous.by_path(&mut destinations)?;
+        let next_by_path = next.by_path(&mut destinations)?;
         reject_nested_outputs(&next_by_path)?;
 
         let stale = previous_by_path
@@ -173,7 +174,8 @@ fn needs_write(path: &Path, object: u64, owned: bool) -> Result<bool> {
 
 pub(crate) fn clean(config: &Config, project_root: &Path) -> Result<()> {
     let ownership = OwnershipManifest::load(project_root)?;
-    for path in ownership.by_path(config, project_root)?.into_keys() {
+    let mut destinations = Destinations::new(config, project_root);
+    for path in ownership.by_path(&mut destinations)?.into_keys() {
         remove_owned_file(&path)?;
     }
     Ok(())
@@ -188,7 +190,7 @@ fn remove_owned_file(path: &Path) -> Result<bool> {
 }
 
 pub(super) fn validate_previous(config: &Config, project_root: &Path) -> Result<()> {
-    OwnershipManifest::load(project_root)?.by_path(config, project_root)?;
+    OwnershipManifest::load(project_root)?.by_path(&mut Destinations::new(config, project_root))?;
     Ok(())
 }
 

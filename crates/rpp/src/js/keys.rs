@@ -74,12 +74,12 @@ pub(super) fn cache_key(processor_key: u64, bundle: &Bundle) -> u64 {
     writer.finish()
 }
 
-/// The key of a cached `describe` result: the generator key plus the runtime and component
-/// limits it ran under.
-pub(super) fn describe_key(cache_key: u64, limits: Limits, wasm: &WasmConfig) -> u64 {
+/// The key of a cached `describe` result: the processor key plus the runtime and component
+/// limits it ran under. Like processors, it ignores the discovered modules.
+pub(super) fn describe_key(processor_key: u64, limits: Limits, wasm: &WasmConfig) -> u64 {
     let mut writer = HashWriter::new();
-    writer.write_str("rpp.js.describe.v1");
-    writer.write_u64(cache_key);
+    writer.write_str("rpp.js.describe.v2");
+    writer.write_u64(processor_key);
     writer.write_u64(limits.heap_bytes as u64);
     writer.write_u64(u64::try_from(limits.time.as_nanos()).unwrap_or(u64::MAX));
     writer.write_u64(u64::from(wasm.memory_limit_mb));
