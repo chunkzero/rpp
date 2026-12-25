@@ -5,9 +5,9 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use notify_debouncer_full::notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify_debouncer_full::notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{
-    new_debouncer, DebounceEventResult, DebouncedEvent, Debouncer, FileIdMap,
+    new_debouncer, DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache,
 };
 use tokio::sync::mpsc;
 
@@ -53,7 +53,7 @@ impl ChangeBatch {
 /// when the project config changes; the source directory is fixed for the life of
 /// the session.
 pub struct DevWatcher {
-    debouncer: Debouncer<RecommendedWatcher, FileIdMap>,
+    debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
     plugin_dirs: Arc<RwLock<Vec<PathBuf>>>,
     config_files: Arc<RwLock<Vec<PathBuf>>>,
     source_dir: PathBuf,
@@ -72,7 +72,6 @@ impl DevWatcher {
                 continue;
             }
             self.debouncer
-                .watcher()
                 .watch(dir, RecursiveMode::NonRecursive)
                 .with_context(|| format!("watching {}", dir.display()))?;
             self.watched_dirs.push(dir.to_path_buf());
@@ -86,20 +85,16 @@ impl DevWatcher {
         let current = snapshot(&self.plugin_dirs);
         let mut added = Vec::new();
         for dir in dirs.iter().filter(|dir| !current.contains(dir)) {
-            if let Err(error) = self
-                .debouncer
-                .watcher()
-                .watch(dir, RecursiveMode::Recursive)
-            {
+            if let Err(error) = self.debouncer.watch(dir, RecursiveMode::Recursive) {
                 for added_dir in added {
-                    let _ = self.debouncer.watcher().unwatch(added_dir);
+                    let _ = self.debouncer.unwatch(added_dir);
                 }
                 return Err(error).with_context(|| format!("watching {}", dir.display()));
             }
             added.push(dir.as_path());
         }
         for dir in current.iter().filter(|dir| !dirs.contains(dir)) {
-            let _ = self.debouncer.watcher().unwatch(dir);
+            let _ = self.debouncer.unwatch(dir);
         }
         *self.plugin_dirs.write().unwrap_or_else(|e| e.into_inner()) = dirs;
         Ok(())
@@ -144,13 +139,11 @@ pub fn spawn_watcher(
         .context("creating filesystem watcher")?;
 
     debouncer
-        .watcher()
         .watch(&source_dir, RecursiveMode::Recursive)
         .with_context(|| format!("watching {}", source_dir.display()))?;
     let mut watched_dirs = Vec::new();
     if let Some(parent) = config_path.parent() {
         debouncer
-            .watcher()
             .watch(parent, RecursiveMode::NonRecursive)
             .with_context(|| format!("watching {}", parent.display()))?;
         watched_dirs.push(parent.to_path_buf());
@@ -274,7 +267,7 @@ mod tests {
             .set_plugin_dirs(vec![added.clone(), root.path().join("missing")])
             .is_err());
         watcher.set_plugin_dirs(vec![original.clone()]).unwrap();
-        assert!(watcher.debouncer.watcher().unwatch(&original).is_ok());
-        assert!(watcher.debouncer.watcher().unwatch(&added).is_err());
+        assert!(watcher.debouncer.unwatch(&original).is_ok());
+        assert!(watcher.debouncer.unwatch(&added).is_err());
     }
 }

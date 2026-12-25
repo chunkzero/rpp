@@ -2,6 +2,7 @@
 //! injectable so tests can point at a local mock server.
 
 use std::io::Read as _;
+use std::time::Duration;
 
 use crate::error::Error;
 
@@ -73,9 +74,12 @@ pub(crate) struct RegistryClient {
 
 impl RegistryClient {
     pub(crate) fn new(config: HttpConfig) -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .timeout(std::time::Duration::from_secs(60))
-            .build();
+        let agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(60)))
+            .http_status_as_error(false)
+            .user_agent(USER_AGENT)
+            .build()
+            .new_agent();
         RegistryClient { agent, config }
     }
 
@@ -85,23 +89,26 @@ impl RegistryClient {
         url: &str,
         max_bytes: u64,
     ) -> std::result::Result<Vec<u8>, Failure> {
-        let resp = self
-            .agent
-            .get(url)
-            .set("User-Agent", USER_AGENT)
-            .call()
-            .map_err(|e| match e {
-                ureq::Error::Status(code, resp) => Failure {
-                    status: Some(code),
-                    reason: format!("HTTP {code} {}", resp.status_text()),
-                },
-                ureq::Error::Transport(t) => Failure {
-                    status: None,
-                    reason: format!("transport error: {t}"),
-                },
-            })?;
+        let resp = self.agent.get(url).call().map_err(|e| Failure {
+            status: None,
+            reason: format!("transport error: {e}"),
+        })?;
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(Failure {
+                status: Some(status.as_u16()),
+                reason: format!(
+                    "HTTP {} {}",
+                    status.as_u16(),
+                    status.canonical_reason().unwrap_or_default()
+                )
+                .trim_end()
+                .to_string(),
+            });
+        }
         let mut buf = Vec::new();
-        resp.into_reader()
+        resp.into_body()
+            .into_reader()
             .take(max_bytes + 1)
             .read_to_end(&mut buf)
             .map_err(|e| Failure {
@@ -138,5 +145,59 @@ mod tests {
     fn with_base_trims_slash() {
         let cfg = HttpConfig::with_base("http://localhost:1234/");
         assert_eq!(cfg.registry_base, "http://localhost:1234");
+    }
+
+    /// Serves one canned response per connection on a loopback port.
+    fn serve(responses: Vec<Vec<u8>>) -> String {
+        use std::io::{BufRead as _, BufReader, Write as _};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for response in responses {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap() > 2 {
+                    line.clear();
+                }
+                let _ = reader.get_mut().write_all(&response);
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    fn response(status: &str, body: &[u8]) -> Vec<u8> {
+        let mut out = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        out.extend_from_slice(body);
+        out
+    }
+
+    #[test]
+    fn get_bytes_reports_status_and_enforces_its_own_cap() {
+        let large = vec![7u8; 20 * 1024 * 1024];
+        let base = serve(vec![
+            response("500 Internal Server Error", b""),
+            response("200 OK", &large),
+            response("200 OK", &large),
+        ]);
+        let client = RegistryClient::new(HttpConfig::with_base(&base));
+
+        let failure = client.get_bytes(&base, MAX_ARCHIVE_BYTES).unwrap_err();
+        assert_eq!(failure.status, Some(500));
+        assert_eq!(failure.reason, "HTTP 500 Internal Server Error");
+
+        assert_eq!(client.get_bytes(&base, MAX_ARCHIVE_BYTES).unwrap(), large);
+
+        let failure = client.get_bytes(&base, MAX_INDEX_BYTES).unwrap_err();
+        assert_eq!(failure.status, None);
+        assert_eq!(
+            failure.reason,
+            format!("response exceeds {MAX_INDEX_BYTES} bytes")
+        );
     }
 }

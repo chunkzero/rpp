@@ -28,8 +28,10 @@ fn encode_png(
 
 fn decode_gray_alpha(path: &Path) -> Vec<u8> {
     let bytes = std::fs::read(path).unwrap();
-    let mut reader = png::Decoder::new(bytes.as_slice()).read_info().unwrap();
-    let mut pixels = vec![0; reader.output_buffer_size()];
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut pixels).unwrap();
     assert_eq!(info.color_type, png::ColorType::GrayscaleAlpha);
     pixels.truncate(info.buffer_size());
