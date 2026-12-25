@@ -23,6 +23,7 @@ mod generator;
 mod keys;
 mod output;
 mod output_sync;
+mod references;
 mod result;
 mod session;
 mod worker;
@@ -182,6 +183,11 @@ impl Engine {
             instance.on_build_finish(&stats)?;
         }
         let output_digest = session.output.digest();
+        let missing_references = references::missing(
+            &session.output,
+            &session.store,
+            &self.cache_dir.join("references.bin"),
+        )?;
         let changes = session.finish()?;
 
         Ok(BuildResult {
@@ -192,6 +198,7 @@ impl Engine {
             duration: start.elapsed(),
             changes,
             output_digest,
+            missing_references,
         })
     }
 

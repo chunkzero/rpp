@@ -557,6 +557,13 @@ reloads and `rpp build` can keep an unchanged release archive. `generated` count
 not individual emitted files. External written/removed paths are reported separately.
 `output_digest` is an xxh3 over the final output paths and their content hashes.
 
+After generators run, the engine checks the final pack for references it can't satisfy: model
+parents, textures and overrides, and the models used by blockstates and item definitions. A target
+counts as present in the pack root or in any overlay, and textures also resolve through the pack's
+atlas sources. `minecraft` references are not checked, since vanilla may provide them. Findings are
+warnings, not errors, because a server can load another pack that provides the target. The
+references of each file are kept in `.rpp/cache/references.bin` by content hash.
+
 ## 8. Squash (`crates/rpp-squash`)
 
 ```rust
