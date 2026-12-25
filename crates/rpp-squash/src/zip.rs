@@ -370,7 +370,13 @@ mod tests {
         fs::write(input.path().join(".rpp-release-a1B2c3.tmp"), "in flight").unwrap();
         let bytes = zip_to_vec(input.path(), Some(&path)).unwrap();
         let archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-        assert_eq!(archive.file_names().collect::<Vec<_>>(), ["pack.mcmeta"]);
+        assert_eq!(
+            archive
+                .file_names()
+                .map(|name| name.unwrap())
+                .collect::<Vec<_>>(),
+            ["pack.mcmeta"]
+        );
     }
 
     #[test]
@@ -380,7 +386,13 @@ mod tests {
         write_zip(input.path(), &path).unwrap();
         write_zip(input.path(), &path).unwrap();
         let archive = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
-        assert_eq!(archive.file_names().collect::<Vec<_>>(), ["pack.mcmeta"]);
+        assert_eq!(
+            archive
+                .file_names()
+                .map(|name| name.unwrap())
+                .collect::<Vec<_>>(),
+            ["pack.mcmeta"]
+        );
     }
 
     #[test]
@@ -394,7 +406,7 @@ mod tests {
         fs::write(sub.join(".rpp-release-a1B2c3.tmp"), "ordinary").unwrap();
         write_zip(input.path(), &path).unwrap();
         let archive = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
-        let mut names: Vec<_> = archive.file_names().collect();
+        let mut names: Vec<_> = archive.file_names().map(|name| name.unwrap()).collect();
         names.sort_unstable();
         assert_eq!(
             names,
@@ -414,7 +426,13 @@ mod tests {
         let path = input.path().join("sub/../pack.zip");
         write_zip(input.path(), &path).unwrap();
         let archive = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
-        assert_eq!(archive.file_names().collect::<Vec<_>>(), ["pack.mcmeta"]);
+        assert_eq!(
+            archive
+                .file_names()
+                .map(|name| name.unwrap())
+                .collect::<Vec<_>>(),
+            ["pack.mcmeta"]
+        );
     }
 
     #[cfg(unix)]
@@ -428,7 +446,13 @@ mod tests {
         let path = alias.join("pack.zip");
         write_zip(input.path(), &path).unwrap();
         let archive = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
-        assert_eq!(archive.file_names().collect::<Vec<_>>(), ["pack.mcmeta"]);
+        assert_eq!(
+            archive
+                .file_names()
+                .map(|name| name.unwrap())
+                .collect::<Vec<_>>(),
+            ["pack.mcmeta"]
+        );
     }
 
     /// A 16x16 RGBA PNG that oxipng can shrink.

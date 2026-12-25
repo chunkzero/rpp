@@ -6,7 +6,7 @@ rust = { version = "1.96.0", profile = "minimal", components = [
   "wasm32-wasip2",
 ] }
 just = "1.46.0"
-java = ["temurin-21.0.12+101.0.LTS", "temurin-25.0.4+101.0.LTS"]
+java = ["temurin-21.0.13.1+2.0.LTS", "temurin-25.0.5.1+2.0.LTS"]
 node = "24.20.0"
 ktlint = "1.8.0"
 oxfmt = "0.67.0"

@@ -89,7 +89,7 @@ fn assert_catalog_generated(root: &Path, hashed: &str) {
 /// Release zip: pack.mcmeta first, no authoring inputs or external outputs inside.
 fn assert_release_zip_contents(zip_path: &Path) {
     let mut archive = zip::ZipArchive::new(std::fs::File::open(zip_path).unwrap()).unwrap();
-    assert_eq!(archive.by_index(0).unwrap().name(), "pack.mcmeta");
+    assert_eq!(archive.by_index(0).unwrap().name().unwrap(), "pack.mcmeta");
     assert!(archive.by_name("items/ember_gem.ts").is_err());
     assert!(archive.by_name("generated/catalog/items.json").is_err());
     assert!(archive

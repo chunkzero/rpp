@@ -289,7 +289,11 @@ export default defineConfig({ pack: { name: "test", format: 34 } });
         let archive = zip::ZipArchive::new(std::io::Cursor::new(packs.current().unwrap().bytes));
         assert!(release_zip.is_file());
         assert_eq!(
-            archive.unwrap().file_names().collect::<Vec<_>>(),
+            archive
+                .unwrap()
+                .file_names()
+                .map(Result::unwrap)
+                .collect::<Vec<_>>(),
             ["pack.mcmeta", "a.json"]
         );
 
