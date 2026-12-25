@@ -20,6 +20,7 @@ pub(crate) fn bounded(limit: usize) -> v8::UniqueRef<v8::Allocator> {
         allocate_uninitialized: allocate,
         free,
         drop: drop_budget,
+        max_allocation_size: None,
     };
     let budget = Box::new(Budget {
         limit,

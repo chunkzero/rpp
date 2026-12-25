@@ -10,18 +10,18 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-deno_core = "=0.412.0"
+deno_core = "=0.415.0"
 deno_error = "=0.7.1"
-deno_web = "=0.290.0"
-deno_webidl = "=0.259.0"
-oxc = { version = "=0.152.0", default-features = false, features = [
+deno_web = "=0.293.0"
+deno_webidl = "=0.262.0"
+oxc = { version = "=0.164.0", default-features = false, features = [
   "codegen",
   "isolated_declarations",
 ] }
-rolldown = "=1.2.12"
-rolldown_common = "=1.2.12"
-rolldown_plugin = "=1.2.12"
-rolldown_sourcemap = "=1.2.12"
+rolldown = "=1.6.0"
+rolldown_common = "=1.6.0"
+rolldown_plugin = "=1.6.0"
+rolldown_sourcemap = "=1.6.0"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -29,9 +29,9 @@ tokio = { workspace = true, features = ["rt", "time", "sync", "macros"] }
 twox-hash = { version = "2.1.2", default-features = false, features = ["std", "xxhash3_64"] }
 
 [build-dependencies]
-deno_core = "=0.412.0"
-deno_web = "=0.290.0"
-deno_webidl = "=0.259.0"
+deno_core = "=0.415.0"
+deno_web = "=0.293.0"
+deno_webidl = "=0.262.0"
 
 [dev-dependencies]
 tempfile.workspace = true

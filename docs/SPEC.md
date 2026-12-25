@@ -345,7 +345,8 @@ stderr }`. Requires `security: "trusted"` with the program in `permissions.proce
   worker via `PluginFactory::instantiate`.
 - Generators and lifecycle hooks run on a single dedicated instance (main thread).
 - A TypeScript plugin has two keys. `processor_key` (chains, `compile_processors`) is xxh3 over
-  the rpp version, manifest, component binaries, canonical options, host-access policy and the
+  the rpp version, `rpp_js::ENGINE_VERSION` (pinned Rolldown, oxc and `deno_core` versions),
+  manifest, component binaries, canonical options, host-access policy and the
   content of every bundled file outside the source directory (the plugin package).
   `cache_key` (generators) adds the bundled code, which contains the discovered module list and
   the source helpers they import. Adding, removing or editing a discovered module therefore
@@ -353,8 +354,8 @@ stderr }`. Requires `security: "trusted"` with the program in `permissions.proce
   `ctx.discovered()` (it throws), and top-level side effects of discovered modules are not
   tracked for processors.
 - TypeScript bundles are cached at `.rpp/cache/bundles/<xxh3-hex of plugin id>.bin` (bincode),
-  keyed by the bundler request (rpp version, root, virtual modules including the discovered
-  list, packages) and the content hash of every file the bundle read. A corrupt or stale entry
+  keyed by the bundler request (rpp version, `rpp_js::ENGINE_VERSION`, root, virtual modules
+  including the discovered list, packages) and the content hash of every file the bundle read. A corrupt or stale entry
   is a miss. A new file that changes import resolution without touching a recorded input needs
   `rpp clean`.
 - The load-time `describe` result of a plugin without permissions is cached at

@@ -11,9 +11,9 @@ use crate::error::{Error, Result};
 use crate::manifest::PluginManifest;
 use crate::util::hash::HashWriter;
 
-/// The key of cached processor results: the rpp version, every bundled file outside `source`,
-/// the manifest, component binaries (by the digest they were compiled from when loaded),
-/// `options` (already [`canonical_options`]) and host access.
+/// The key of cached processor results: the rpp and engine versions, every bundled file outside
+/// `source`, the manifest, component binaries (by the digest they were compiled from when
+/// loaded), `options` (already [`canonical_options`]) and host access.
 pub(super) fn processor_key(
     root: &Path,
     manifest: &PluginManifest,
@@ -27,6 +27,7 @@ pub(super) fn processor_key(
 
     writer.write_str("rpp.js.processor.v1");
     writer.write_str(env!("CARGO_PKG_VERSION"));
+    writer.write_str(rpp_js::ENGINE_VERSION);
     writer.write_str("inputs");
     for (input, hash) in bundle
         .input_hashes
