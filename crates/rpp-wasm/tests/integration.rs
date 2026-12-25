@@ -129,6 +129,27 @@ fn sleeping_returns_immediately_on_fixed_clock() {
 }
 
 #[test]
+fn deadline_covers_waits_in_the_host() {
+    let Some(fixture) = build_fixture(&fixture("math-component"), "math_component") else {
+        return;
+    };
+    let engine = WasmEngine::new(Limits::default(), None).unwrap();
+    let component = engine.load(&fixture.wasm).unwrap();
+    let permissions = Permissions {
+        clocks: true,
+        ..Permissions::default()
+    };
+    let mut instance = component.instantiate(permissions).unwrap();
+    let started = std::time::Instant::now();
+    let limit = Duration::from_millis(100);
+    match instance.call_with_deadline("sleep-hour", &[], limit) {
+        Err(Error::Timeout(reported)) => assert_eq!(reported, limit),
+        other => panic!("expected timeout, got {other:?}"),
+    }
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
 fn lifts_byte_list_beyond_default_hostcall_fuel() {
     let Some(fixture) = build_fixture(&fixture("math-component"), "math_component") else {
         return;
@@ -205,6 +226,30 @@ fn oversized_initial_memory_reports_the_cap() {
     assert!(matches!(
         component.instantiate(Permissions::default()),
         Err(Error::MemoryGrowthDenied { limit: 65536, .. })
+    ));
+}
+
+#[test]
+fn memory_cap_covers_all_memories() {
+    let component = small_component(
+        "(component (core module $m (memory 1)) \
+         (core instance (instantiate $m)) (core instance (instantiate $m)))",
+    );
+    assert!(matches!(
+        component.instantiate(Permissions::default()),
+        Err(Error::MemoryGrowthDenied { limit: 65536, .. })
+    ));
+}
+
+#[test]
+fn table_cap_covers_all_tables() {
+    let component = small_component(
+        "(component (core module $m (table 600000 funcref)) \
+         (core instance (instantiate $m)) (core instance (instantiate $m)))",
+    );
+    assert!(matches!(
+        component.instantiate(Permissions::default()),
+        Err(Error::TableGrowthDenied { .. })
     ));
 }
 

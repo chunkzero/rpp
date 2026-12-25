@@ -37,5 +37,6 @@ world js-component {
     export describe: func(s: shape-info) -> shape-info;
     export parse: func(s: string) -> result<u32, parse-error>;
     export spin: func();
+    export sleep: func(ms: u32);
     export tools;
 }

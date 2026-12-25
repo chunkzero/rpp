@@ -269,6 +269,42 @@ fn spin_throws_component_timeout_error() {
     assert!(report.ends_with(":true"), "{report}");
 }
 
+/// Real sleeps wait in the host, where epochs cannot interrupt the guest.
+#[test]
+fn component_waits_in_the_host_until_its_deadline() {
+    require_wasip2!();
+    let dir = tempfile::tempdir().unwrap();
+    scaffold(
+        dir.path(),
+        r#"import { components, definePlugin, ComponentTimeoutError } from "rpp";
+export default definePlugin({
+  generate(ctx) {
+    const c = components.load("c");
+    c.exports.sleep(20);
+    let timedOut = false;
+    try {
+      c.exports.sleep(3_600_000);
+    } catch (error) {
+      timedOut = error instanceof ComponentTimeoutError;
+    }
+    ctx.emit("timeout.txt", String(timedOut));
+  },
+});
+"#,
+        "wasm: { executionDeadlineSeconds: 1 }",
+    );
+    let config = std::fs::read_to_string(dir.path().join("rpp.config.ts"))
+        .unwrap()
+        .replace(
+            r#"plugin("js-component")"#,
+            r#"plugin("js-component", {}, { security: "trusted", permissions: { clocks: true } })"#,
+        );
+    write(dir.path(), "rpp.config.ts", config);
+    let project = Project::discover(dir.path()).unwrap();
+    project.build_engine(&mut None).unwrap().build().unwrap();
+    assert_eq!(text(&dir, "timeout.txt"), "true");
+}
+
 #[test]
 fn handle_released_between_processor_files() {
     require_wasip2!();

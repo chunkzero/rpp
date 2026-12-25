@@ -8,6 +8,7 @@ use wasmtime::Engine;
 use wasmtime_wasi::p2;
 
 use crate::engine::ticks_for;
+use crate::executor;
 use crate::instance::map_trap;
 use crate::store::link_instant_subscriptions;
 use crate::types::{Function, Permissions, Schema};
@@ -72,16 +73,18 @@ impl CompiledComponent {
     ) -> Result<WasmInstance> {
         validate_imports(&self.schema.imports, &permissions)?;
         let mut linker = Linker::new(&self.engine.engine);
-        p2::add_to_linker_sync(&mut linker).map_err(Error::Engine)?;
+        p2::add_to_linker_async(&mut linker).map_err(Error::Engine)?;
         if !permissions.clocks {
             link_instant_subscriptions(&mut linker).map_err(Error::Engine)?;
         }
 
         let mut store = self.engine.new_store(permissions)?;
         store.set_epoch_deadline(ticks);
-        let instance = linker
-            .instantiate(&mut store, &self.component)
-            .map_err(|error| map_trap(error, &store, self.engine.limits.memory_bytes, deadline))?;
+        let instance = executor::run(
+            deadline,
+            linker.instantiate_async(&mut store, &self.component),
+        )?
+        .map_err(|error| map_trap(error, &store, self.engine.limits.memory_bytes, deadline))?;
         Ok(WasmInstance {
             store,
             instance,

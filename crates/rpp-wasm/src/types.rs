@@ -11,9 +11,9 @@ const DEFAULT_MEMORY_LIMIT: usize = 512 * 1024 * 1024;
 /// Resource limits applied to every component instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// Maximum wall-clock time a single guest call may run.
+    /// Maximum wall-clock time a single guest call may take, including waits in the host.
     pub deadline: Duration,
-    /// Maximum linear-memory size in bytes.
+    /// Maximum total size of an instance's linear memories in bytes.
     pub memory_bytes: usize,
 }
 
