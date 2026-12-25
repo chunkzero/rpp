@@ -46,8 +46,8 @@ tokio = "1"
 toml = "1"
 tracing = "0.1"
 walkdir = "2"
-wit-component = "0.258"
-wit-parser = "0.258"
+wit-component = "0.264"
+wit-parser = "0.264"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [workspace.lints.rust]
