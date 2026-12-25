@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use semver::{Version, VersionReq};
+use semver::{Prerelease, Version, VersionReq};
 
 use crate::error::{Error, Incompatibility, Result};
 
@@ -118,14 +118,15 @@ fn resolve_registry(
 
     let locked = match pin {
         Some(pin) => {
-            if !pin.rpp.matches(&release_of(rpp)) {
+            if !accepts_rpp(&pin.rpp, rpp) {
                 return Err(Error::Incompatible(Box::new(Incompatibility {
                     name: dep.name.clone(),
                     version: pin.version,
                     requires: pin.rpp,
                     rpp: rpp.clone(),
                     hint: format!(
-                        "run `rpp update {}` to select a compatible version",
+                        "upgrade rpp (with mise, run `mise upgrade`), or run `rpp update {}` to \
+                         select a compatible version",
                         dep.name
                     ),
                 })));
@@ -158,8 +159,8 @@ fn resolve_registry(
 /// Choose the newest non-yanked version of `entry` matching `requested` whose
 /// `rpp` range accepts `rpp`.
 ///
-/// Compatibility ignores pre-release and build metadata of `rpp`, so rpp
-/// `0.2.0-alpha.1` satisfies a plugin's `>=0.2`. Pre-release plugin versions match
+/// An `rpp` range naming a pre-release of the running release and channel compares full
+/// versions; otherwise rpp `0.2.0-alpha.1` satisfies `>=0.2`. Pre-release plugin versions match
 /// only when `requested` names a pre-release (semver's default).
 ///
 /// # Errors
@@ -184,10 +185,9 @@ pub fn select<'a>(
             requested: requested.to_string(),
         });
     };
-    let release = release_of(rpp);
     matching
         .iter()
-        .find(|v| v.rpp.matches(&release))
+        .find(|v| accepts_rpp(&v.rpp, rpp))
         .copied()
         .ok_or_else(|| {
             Error::Incompatible(Box::new(Incompatibility {
@@ -196,16 +196,31 @@ pub fn select<'a>(
                 requires: newest.rpp.clone(),
                 rpp: rpp.clone(),
                 hint: format!(
-                    "request an older version of `{}` or upgrade rpp",
+                    "request an older version of `{}` or upgrade rpp (with mise, run \
+                     `mise upgrade`)",
                     entry.name
                 ),
             }))
         })
 }
 
-/// `rpp` with pre-release and build metadata removed, for compatibility checks.
-fn release_of(rpp: &Version) -> Version {
-    Version::new(rpp.major, rpp.minor, rpp.patch)
+/// Whether `range` accepts the rpp version `rpp`.
+///
+/// Pre-releases compare by their full version when `range` names one of the same release and
+/// channel (`nightly`, `alpha`). Otherwise the suffix of `rpp` is ignored: `0.2.0-alpha.1`
+/// satisfies `>=0.2`, and channels have no order between them.
+fn accepts_rpp(range: &VersionReq, rpp: &Version) -> bool {
+    let channel = |pre: &Prerelease| pre.split('.').next().unwrap_or_default().to_owned();
+    let comparable = !rpp.pre.is_empty()
+        && range.comparators.iter().any(|c| {
+            (c.major, c.minor, c.patch) == (rpp.major, Some(rpp.minor), Some(rpp.patch))
+                && channel(&c.pre) == channel(&rpp.pre)
+        });
+    if comparable {
+        range.matches(rpp)
+    } else {
+        range.matches(&Version::new(rpp.major, rpp.minor, rpp.patch))
+    }
 }
 
 #[cfg(test)]
@@ -296,5 +311,22 @@ mod tests {
     fn prerelease_rpp_is_compatible() {
         let e = entry(vec![version("0.1.0", ">=0.2", false)]);
         assert!(select(&e, &req("^0.1"), &rpp("0.2.0-alpha.1")).is_ok());
+    }
+
+    #[test]
+    fn older_nightly_selects_the_version_it_supports() {
+        let e = entry(vec![
+            version("0.1.0", ">=0.1", false),
+            version("0.1.1", ">=0.1.0-nightly.20261008133812", false),
+        ]);
+        let chosen = |running: &str| {
+            select(&e, &req("^0.1"), &rpp(running))
+                .unwrap()
+                .version
+                .to_string()
+        };
+        assert_eq!(chosen("0.1.0-nightly.20261004062300.gabc"), "0.1.0");
+        assert_eq!(chosen("0.1.0-nightly.20261225041700.gabc"), "0.1.1");
+        assert_eq!(chosen("0.1.0-alpha.0"), "0.1.1");
     }
 }

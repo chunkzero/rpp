@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use semver::{Version, VersionReq};
+use semver::{Prerelease, Version, VersionReq};
 use serde::Deserialize;
 
 use crate::error::{Error, Result};
@@ -272,14 +272,14 @@ impl PluginManifest {
         let text = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, e))?;
         let manifest = Self::parse_json(&text, path.clone())?;
         if let Some(req) = &manifest.rpp {
-            let mut running = Version::parse(env!("CARGO_PKG_VERSION")).expect("crate version");
-            running.pre = semver::Prerelease::EMPTY;
-            if !req.matches(&running) {
+            let running = Version::parse(crate::VERSION).expect("rpp version");
+            if !accepts_rpp(req, &running) {
                 return Err(Error::Manifest {
                     path,
                     message: format!(
-                        "requires rpp `{req}`, but the running rpp is {}",
-                        env!("CARGO_PKG_VERSION")
+                        "requires rpp `{req}`, but the running rpp is {running}; install a \
+                         matching rpp (with mise, a stale `mise.lock` can hold back `latest`: \
+                         run `mise upgrade`)"
                     ),
                 });
             }
@@ -288,9 +288,70 @@ impl PluginManifest {
     }
 }
 
+/// Whether `range` accepts the rpp version `rpp`.
+///
+/// Pre-releases compare by their full version when `range` names one of the same release and
+/// channel (`nightly`, `alpha`). Otherwise the suffix of `rpp` is ignored: `0.2.0-alpha.1`
+/// satisfies `>=0.2`, and channels have no order between them.
+fn accepts_rpp(range: &VersionReq, rpp: &Version) -> bool {
+    let channel = |pre: &Prerelease| pre.split('.').next().unwrap_or_default().to_owned();
+    let comparable = !rpp.pre.is_empty()
+        && range.comparators.iter().any(|c| {
+            (c.major, c.minor, c.patch) == (rpp.major, Some(rpp.minor), Some(rpp.patch))
+                && channel(&c.pre) == channel(&rpp.pre)
+        });
+    if comparable {
+        range.matches(rpp)
+    } else {
+        range.matches(&Version::new(rpp.major, rpp.minor, rpp.patch))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rpp_requirement_compares_prereleases_of_one_channel() {
+        for (range, running, accepted) in [
+            (
+                ">=0.1.0-nightly.20261008133812",
+                "0.1.0-nightly.20261004062300.ge282f11816cd",
+                false,
+            ),
+            (
+                ">=0.1.0-nightly.20261008133812",
+                "0.1.0-nightly.20261008133812.gabc",
+                true,
+            ),
+            (
+                ">=0.1.0-nightly.20261008133812",
+                "0.1.0-nightly.20261225041700.gabc",
+                true,
+            ),
+            (">=0.1.0-nightly.20261008133812", "0.1.0-alpha.0", true),
+            (">=0.1.0-nightly.20261008133812", "0.1.0", true),
+            (
+                ">=0.1.0-nightly.20261008133812",
+                "0.2.0-nightly.20270101000000.gabc",
+                true,
+            ),
+            (
+                ">=0.2.0-nightly.20270101000000",
+                "0.1.0-nightly.20261225041700.gabc",
+                false,
+            ),
+            (">=0.1", "0.1.0-nightly.20261004062300.gabc", true),
+        ] {
+            let range_req = VersionReq::parse(range).unwrap();
+            let version = Version::parse(running).unwrap();
+            assert_eq!(
+                accepts_rpp(&range_req, &version),
+                accepted,
+                "{range} with {running}"
+            );
+        }
+    }
 
     #[test]
     fn parses_json_manifest() {
@@ -397,7 +458,7 @@ mod tests {
         write(">=99");
         let err = PluginManifest::load(dir.path()).unwrap_err().to_string();
         assert!(
-            err.contains(">=99") && err.contains(env!("CARGO_PKG_VERSION")),
+            err.contains(">=99") && err.contains(crate::VERSION),
             "{err}"
         );
     }

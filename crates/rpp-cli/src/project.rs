@@ -234,7 +234,7 @@ pub(crate) fn is_plugin_manifest(path: &Path) -> bool {
 
 /// The version of this rpp, which dependency `rpp` ranges must match.
 pub(crate) fn rpp_version() -> Result<Version> {
-    Version::parse(env!("CARGO_PKG_VERSION")).context("parsing the rpp version")
+    Version::parse(rpp::VERSION).context("parsing the rpp version")
 }
 
 /// Resolve `rpp.json` dependencies against `rpp.lock` without updating pins, saving the

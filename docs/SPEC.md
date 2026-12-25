@@ -456,7 +456,10 @@ Projects declare the plugins they use in `rpp.json` and configure them in `rpp.c
   `rpp` range, and `yanked`. `index.json` lists every plugin's `name`, `description`,
   `repository` and `latest` version for search.
 - Resolution picks the newest non-yanked version matching the range whose `rpp` range
-  accepts the running rpp version, ignoring rpp's pre-release suffix.
+  accepts the running rpp version. A range naming a pre-release of the same release and channel,
+  such as `>=0.1.0-nightly.20261008133812`, compares full versions. Otherwise rpp's pre-release
+  suffix is ignored, so source builds satisfy nightly ranges. A plugin manifest's `rpp` range
+  follows the same rule at load time.
 - Archives are plugin archives (§9) of at most 128 MiB, including `rpp.json`. They are
   verified against `sha256`, unpacked by `rpp-archive` into a temporary sibling directory
   that is renamed to `<cache>/registry/<name>/<version>-<hash>/`
