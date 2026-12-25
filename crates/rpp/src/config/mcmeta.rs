@@ -2,7 +2,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::{FormatRange, PackConfig};
+use super::{FormatRange, OverlayConfig, PackConfig};
 
 /// The first resource pack format that reads only `min_format`/`max_format`.
 const RANGED_FORMAT: u32 = 65;
@@ -10,6 +10,12 @@ const RANGED_FORMAT: u32 = 65;
 impl PackConfig {
     /// The pretty-printed `pack.mcmeta` for this pack.
     pub(crate) fn mcmeta(&self) -> Vec<u8> {
+        self.mcmeta_with(&[])
+    }
+
+    /// The pretty-printed `pack.mcmeta` with `plugin_overlays` listed before the configured
+    /// overlays, so the configured ones take precedence.
+    pub(crate) fn mcmeta_with(&self, plugin_overlays: &[OverlayConfig]) -> Vec<u8> {
         let mut pack = Map::new();
         pack.insert("description".into(), self.description.clone());
         let FormatRange { min, max } = self.format;
@@ -21,15 +27,11 @@ impl PackConfig {
 
         let mut root = Map::new();
         root.insert("pack".into(), Value::Object(pack));
-        if !self.overlays.is_empty() {
+        let overlays = || plugin_overlays.iter().chain(&self.overlays);
+        if overlays().next().is_some() {
             // Pre-65 clients need `formats` on every entry once any overlay targets them.
-            let legacy = self
-                .overlays
-                .iter()
-                .any(|overlay| overlay.format.min < RANGED_FORMAT);
-            let entries = self
-                .overlays
-                .iter()
+            let legacy = overlays().any(|overlay| overlay.format.min < RANGED_FORMAT);
+            let entries = overlays()
                 .map(|overlay| {
                     let mut entry = Map::new();
                     entry.insert("directory".into(), overlay.directory.clone().into());
@@ -182,5 +184,28 @@ mod tests {
             value["language"],
             json!({ "qya_aa": { "name": "Quenya", "region": "Arda", "bidirectional": false } })
         );
+    }
+
+    #[test]
+    fn plugin_overlays_precede_configured_ones_and_share_the_legacy_rule() {
+        let mut config = pack(65, 75);
+        config.overlays = vec![OverlayConfig {
+            directory: "modern".into(),
+            format: FormatRange { min: 70, max: 75 },
+        }];
+        let plugin = |min| OverlayConfig {
+            directory: "plugin".into(),
+            format: FormatRange { min, max: 69 },
+        };
+        let value: Value = serde_json::from_slice(&config.mcmeta_with(&[plugin(65)])).unwrap();
+        assert_eq!(
+            value["overlays"]["entries"],
+            json!([
+                { "directory": "plugin", "min_format": 65, "max_format": 69 },
+                { "directory": "modern", "min_format": 70, "max_format": 75 }
+            ])
+        );
+        let value: Value = serde_json::from_slice(&config.mcmeta_with(&[plugin(60)])).unwrap();
+        assert_eq!(value["overlays"]["entries"][1]["formats"], json!([70, 75]));
     }
 }

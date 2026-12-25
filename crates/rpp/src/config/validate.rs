@@ -84,12 +84,7 @@ impl PackConfig {
         validate_format(self.format, "pack.format")?;
         for (index, overlay) in self.overlays.iter().enumerate() {
             let at = format!("pack.overlays[{index}]");
-            let directory = &overlay.directory;
-            let valid = !directory.is_empty()
-                && directory
-                    .bytes()
-                    .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.'));
-            if !valid || directory == "." || directory == ".." {
+            if !is_overlay_directory(&overlay.directory) {
                 return Err(format!(
                     "`{at}.directory` must be a directory name of `a-z0-9_.-` characters"
                 ));
@@ -100,7 +95,17 @@ impl PackConfig {
     }
 }
 
-fn validate_format(range: FormatRange, at: &str) -> std::result::Result<(), String> {
+/// Whether `directory` is a valid overlay directory name: `a-z0-9_.-` characters, not `.` or `..`.
+pub(crate) fn is_overlay_directory(directory: &str) -> bool {
+    let valid = !directory.is_empty()
+        && directory
+            .bytes()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.'));
+    valid && directory != "." && directory != ".."
+}
+
+/// Check that `range` starts above 0 and is not inverted, naming it `at` in the error.
+pub(crate) fn validate_format(range: FormatRange, at: &str) -> std::result::Result<(), String> {
     if range.min == 0 {
         return Err(format!("`{at}` must be greater than 0"));
     }

@@ -220,6 +220,7 @@ mod tests {
                         object: store.put(path.as_bytes()).unwrap(),
                     })
                     .collect(),
+                overlays: vec![],
             },
         );
         manifest

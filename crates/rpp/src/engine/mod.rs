@@ -23,6 +23,7 @@ mod generator;
 mod keys;
 mod output;
 mod output_sync;
+mod overlay;
 mod result;
 mod session;
 mod worker;
@@ -177,6 +178,7 @@ impl Engine {
         session.insert_pack_metadata()?;
         session.process_files(sources)?;
         session.run_generators(&mut instances)?;
+        session.insert_plugin_overlays()?;
         let stats = session.stats.clone();
         for instance in &mut instances {
             instance.on_build_finish(&stats)?;

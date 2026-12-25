@@ -4,7 +4,7 @@ pub(crate) mod manifest;
 pub(crate) mod store;
 
 pub(crate) use manifest::{
-    FileEntry, Fingerprint, GeneratorEntry, GeneratorMutation, Manifest, OutputRef, ReadKind,
-    ReadRecord,
+    FileEntry, Fingerprint, GeneratorEntry, GeneratorMutation, Manifest, OutputRef, OverlayRecord,
+    ReadKind, ReadRecord,
 };
 pub(crate) use store::ObjectStore;

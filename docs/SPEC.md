@@ -141,6 +141,11 @@ starts below 65, `pack_format` (the range minimum) and `supported_formats` are a
 clients. Overlay entries all get `formats` when any overlay starts below 65, and none otherwise. Plugins see
 `ctx.pack = { name, description, format: { min, max } }`.
 
+Generators can also emit into overlays of their own with `ctx.emitOverlay` (§4). Their entries
+come first in `overlays.entries`, in plugin order and then by range, followed by `pack.overlays`.
+Minecraft applies entries in list order and later entries take precedence, so the configured
+overlays override plugin overlays. The `formats` rule above covers both kinds.
+
 ## 2. Plugin manifest: `rpp.json`
 
 A **plugin is a directory** ("plugin package") containing `rpp.json`. A directory with
@@ -229,6 +234,7 @@ pub trait GeneratorHost {
     fn read_file(&mut self, path: &str) -> Option<Vec<u8>>;        // processed file; recorded as dep
     fn read_source(&mut self, path: &str) -> Option<Vec<u8>>;      // raw source file; recorded as dep
     fn emit(&mut self, path: &str, contents: Vec<u8>);             // add/overwrite output file
+    fn emit_overlay(&mut self, format: FormatRange, path: &str, contents: Vec<u8>); // plugin overlay
     fn remove(&mut self, path: &str);                              // drop an output file
     fn emit_output(&mut self, root: &str, path: &str, contents: Vec<u8>); // declared external root
 }
@@ -282,6 +288,8 @@ export default definePlugin<{ pretty?: boolean }>({
       // ...
     }
     ctx.emit("assets/minecraft/atlases/blocks.json", JSON.stringify(atlas));
+    // Only clients on formats 46-54 see this file; rpp lists the overlay in pack.mcmeta.
+    ctx.emitOverlay({ min: 46, max: 54 }, "assets/minecraft/shaders/core/text.vsh", legacyShader);
   },
   onStart(ctx) {},
   onFinish(ctx, stats) {},
@@ -300,9 +308,20 @@ export default definePlugin<{ pretty?: boolean }>({
   Processors do not get it.
 - **ctx** (generator): additionally `files(glob?)`, `sourceFiles(glob?)`, `read(path)` and
   `readText(path)` (processed output), `readSource(path)` and `readSourceText(path)` (raw source),
-  `emit(path, contents)` (add or overwrite), `remove(path)`, and `emitOutput(root, path, contents)`
+  `emit(path, contents)` (add or overwrite), `emitOverlay(format, path, contents)` (see below),
+  `remove(path)`, and `emitOutput(root, path, contents)`
   (write into a root declared in the plugin's `outputs`). Contents are `Uint8Array | string`.
   Reads are tracked for incremental rebuilds.
+- `emitOverlay({ min, max }, path, contents)` writes `path` (relative to the overlay root) into
+  the overlay directory `<plugin>_<min>-<max>`, named from the requested inclusive range.
+  An inverted range or a bound below 1 throws. The range written to `pack.mcmeta` is clipped to
+  `pack.format`; a range entirely outside it emits nothing and logs at debug level, so a plugin
+  can emit every band it knows. Only overlays that still hold files after the generator phase
+  get an entry. A directory that is also in `pack.overlays` or holds source files fails the
+  build. Ownership and `overrides` apply to the full path, overlay directory included. Plugin
+  overlay entries are added after the last generator, so a generator reading `pack.mcmeta` sees
+  it as generated from `rpp.config.ts` (or as an earlier generator overrode it), and a plugin
+  that overrides `pack.mcmeta` while overlays exist fails the build.
 - Throwing fails the build with plugin/processor/file attribution. `onFinish` receives the
   build counts (`processed`, `cached`, `generated`, `dropped`).
 
@@ -470,7 +489,7 @@ Projects declare the plugins they use in `rpp.json` and configure them in `rpp.c
   re-selects pinned versions within their ranges, and `rpp search <query>` searches
   `index.json`.
 
-## 7. Incremental compilation (cache v3, in `crates/rpp`)
+## 7. Incremental compilation (cache v4, in `crates/rpp`)
 
 Layout: `.rpp/cache/manifest.bin` (bincode) + `.rpp/cache/objects/<xxh3-hex>` (CAS of
 output contents).
@@ -483,7 +502,9 @@ Manifest:
 - Per source file: `{ fingerprint: {mtime_ns, size, xxh3}, chain_key: u64, outputs: Vec<{ path, object: u64 }> }`
   (`outputs` empty = dropped). `chain_key` = xxh3 over the ordered `(plugin processor_key, processor name)`
   chain that applies to this file.
-- Per generator: `{ plugin cache_key, read_set: Vec<{ kind: List|SourceList|File|Source, key: String, hash: u64 }>, outputs: Vec<{ path, object }> }`.
+- Per generator: `{ plugin cache_key, read_set: Vec<{ kind: List|SourceList|File|Source, key: String, hash: u64 }>, outputs: Vec<{ path, object }>, overlays: Vec<{ directory, min, max }> }`.
+  Replay restores the overlay entries with the files, and `pack.mcmeta` is regenerated on every
+  build from the overlays that hold files.
 
 Build flow:
 

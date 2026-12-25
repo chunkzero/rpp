@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::cache::{
-    GeneratorEntry, GeneratorMutation, ObjectStore, OutputRef, ReadKind, ReadRecord,
+    GeneratorEntry, GeneratorMutation, ObjectStore, OutputRef, OverlayRecord, ReadKind, ReadRecord,
 };
+use crate::config::FormatRange;
 use crate::error::{Error, Result};
 use crate::model::{GeneratorHost, PluginFactory, PluginInstance};
 use crate::util::glob::{self, GlobSet};
@@ -13,6 +14,7 @@ use crate::util::hash::xxh3;
 use crate::util::path::validate_relative;
 
 use super::output::{OutputContent, OutputSet};
+use super::overlay;
 use super::session::BuildSession;
 
 impl BuildSession<'_> {
@@ -78,12 +80,14 @@ impl BuildSession<'_> {
             output: &mut self.output,
             plugin: factory.id(),
             overrides,
+            pack_format: self.engine.config.pack.format,
             source_root: &self.engine.source,
             source_files: &self.source_files,
             store: &self.store,
             external_roots: factory.output_roots(),
             reads: Vec::new(),
             mutations: Vec::new(),
+            overlays: Vec::new(),
             errors: Vec::new(),
         };
         instance.generate(&mut host)?;
@@ -124,12 +128,14 @@ struct RecordingHost<'a> {
     read_view: BTreeMap<String, OutputContent>,
     plugin: &'a str,
     overrides: &'a GlobSet,
+    pack_format: FormatRange,
     source_root: &'a Path,
     source_files: &'a [String],
     store: &'a ObjectStore,
     external_roots: BTreeMap<String, PathBuf>,
     reads: Vec<ReadRecord>,
     mutations: Vec<GeneratorMutation>,
+    overlays: Vec<OverlayRecord>,
     errors: Vec<String>,
 }
 
@@ -146,6 +152,7 @@ impl RecordingHost<'_> {
             plugin_key,
             read_set: self.reads,
             mutations: self.mutations,
+            overlays: self.overlays,
         })
     }
 
@@ -241,6 +248,38 @@ impl GeneratorHost for RecordingHost<'_> {
             path: path.to_string(),
             object,
         }));
+    }
+
+    fn emit_overlay(&mut self, format: FormatRange, path: &str, contents: Vec<u8>) {
+        let overlay = match overlay::plan(self.plugin, format, self.pack_format) {
+            Ok(Some(overlay)) => overlay,
+            Ok(None) => {
+                #[cfg(feature = "tracing")]
+                tracing::debug!(
+                    plugin = self.plugin,
+                    "skipping overlay file `{path}`: formats {}-{} are outside the pack's {}-{}",
+                    format.min,
+                    format.max,
+                    self.pack_format.min,
+                    self.pack_format.max
+                );
+                return;
+            }
+            Err(message) => {
+                self.errors
+                    .push(format!("invalid overlay for `{path}`: {message}"));
+                return;
+            }
+        };
+        if let Err(message) = validate_relative(path) {
+            self.errors
+                .push(format!("invalid overlay path `{path}`: {message}"));
+            return;
+        }
+        self.emit(&format!("{}/{path}", overlay.directory), contents);
+        if !self.overlays.contains(&overlay) {
+            self.overlays.push(overlay);
+        }
     }
 
     fn remove(&mut self, path: &str) {
