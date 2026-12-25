@@ -323,26 +323,25 @@ impl Default for DevConfig {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct LintConfig {
-    /// Levels that differ from [`LintRule::default_level`].
-    pub rules: BTreeMap<LintRule, LintLevel>,
+    /// Levels that differ from the rules' defaults, by built-in rule name or `<plugin>/<rule>`.
+    pub rules: BTreeMap<String, LintLevel>,
     /// Glob patterns of pack files whose findings are left out.
     pub ignore: Vec<String>,
 }
 
 impl LintConfig {
     /// The configured or default level of `rule`.
-    pub fn level(&self, rule: LintRule) -> LintLevel {
+    pub(crate) fn level(&self, rule: LintRule) -> LintLevel {
         self.rules
-            .get(&rule)
+            .get(rule.name())
             .copied()
             .unwrap_or_else(|| rule.default_level())
     }
 }
 
 /// A built-in lint rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum LintRule {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LintRule {
     /// A `.json` or `.mcmeta` file is not valid JSON.
     InvalidJson,
     /// A file uses a model the pack doesn't contain.
@@ -362,7 +361,7 @@ impl LintRule {
     ];
 
     /// The rule's name in `rpp.config.ts`.
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::InvalidJson => "invalid-json",
             Self::MissingModel => "missing-model",
@@ -372,7 +371,7 @@ impl LintRule {
     }
 
     /// The level when the config sets none.
-    pub fn default_level(self) -> LintLevel {
+    fn default_level(self) -> LintLevel {
         match self {
             Self::InvalidJson | Self::MissingModel | Self::MissingTexture => LintLevel::Warn,
             Self::UnusedTexture => LintLevel::Off,

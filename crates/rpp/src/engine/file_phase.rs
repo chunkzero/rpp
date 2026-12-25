@@ -1,7 +1,6 @@
 //! Per-file cache lookup and worker processing.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use crate::cache::FileEntry;
 use crate::error::{Error, Result};
@@ -10,7 +9,7 @@ use crate::source::SourceFile;
 use super::keys::{chain_for, chain_key};
 use super::output::OutputContent;
 use super::session::BuildSession;
-use super::worker::{Job, JobOutcome, WorkerContext, WorkerPool};
+use super::worker::{Job, JobOutcome, Task, TaskResult, WorkerPool};
 
 /// Per-file results gathered from the pool, keyed by source path so they apply in source order.
 #[derive(Default)]
@@ -34,14 +33,7 @@ impl BuildSession<'_> {
         // bytes held for validation and processing.
         let limit = engine.worker_count();
         let mut pool_slot = engine.pool.lock();
-        let pool = pool_slot.take().unwrap_or_else(|| {
-            let context = WorkerContext {
-                factories: Arc::clone(&engine.factories),
-                store: self.store.clone(),
-                output_dir: engine.output.clone(),
-            };
-            WorkerPool::new(limit, Arc::new(context))
-        });
+        let pool = engine.take_pool(&mut pool_slot, &self.store);
         let mut collected = Collected::default();
 
         for source in sources {
@@ -57,11 +49,11 @@ impl BuildSession<'_> {
                 .filter(|entry| cacheable && entry.chain_key == key)
                 .cloned();
             collected.pending.insert(source.rel.clone(), key);
-            pool.submit(Job {
+            pool.submit(Task::Process(Job {
                 source,
                 chain,
                 cached,
-            })?;
+            }))?;
             if collected.pending.len() == limit {
                 collected.receive(&pool)?;
             }
@@ -99,9 +91,9 @@ impl BuildSession<'_> {
 impl Collected {
     /// Receive one result from `pool`.
     fn receive(&mut self, pool: &WorkerPool) -> Result<()> {
-        let result = pool
-            .recv()
-            .ok_or_else(|| Error::Build("worker pool closed early".into()))?;
+        let Some(TaskResult::Process(result)) = pool.recv() else {
+            return Err(Error::Build("worker pool closed early".into()));
+        };
         let rel = result.rel;
         let chain_key = self
             .pending

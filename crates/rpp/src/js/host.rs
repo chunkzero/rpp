@@ -24,6 +24,7 @@ pub(super) enum Phase {
     /// Bundle evaluation, `describe` and `init`.
     Load,
     Processor,
+    Rule,
     Generator,
     Hook,
 }
@@ -38,6 +39,8 @@ pub(super) struct JsHost<'a> {
     generator: Option<&'a mut dyn GeneratorHost>,
     /// The final path and drop flag reported by the `file` call.
     pub(super) file: Option<(String, bool)>,
+    /// The messages of the `report` calls.
+    pub(super) reports: Vec<String>,
     #[cfg(feature = "wasm")]
     pub(super) components: Components,
 }
@@ -46,6 +49,11 @@ pub(super) struct JsHost<'a> {
 struct FileArgs {
     path: String,
     dropped: bool,
+}
+
+#[derive(Deserialize)]
+struct ReportArgs {
+    message: String,
 }
 
 #[derive(Deserialize)]
@@ -148,6 +156,7 @@ impl<'a> JsHost<'a> {
             deadline: Instant::now() + limit,
             generator,
             file: None,
+            reports: Vec::new(),
             #[cfg(feature = "wasm")]
             components: Components::new(),
         }
@@ -321,6 +330,14 @@ impl Host for JsHost<'_> {
                 let args: FileArgs = parse(name, value)?;
                 relative(&args.path)?;
                 self.file = Some((args.path, args.dropped));
+                null()
+            }
+            "report" => {
+                if self.phase != Phase::Rule {
+                    return Err("`report` is only available in lint rules".into());
+                }
+                let args: ReportArgs = parse(name, value)?;
+                self.reports.push(args.message);
                 null()
             }
             "files" | "source_files" | "read" | "read_source" | "emit" | "emit_overlay"

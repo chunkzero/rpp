@@ -14,7 +14,7 @@ WebAssembly components when TypeScript isn't the right tool.
 - **Typed.** `rpp codegen` writes types for the SDK, your plugins' options, and any
   WASIp2 components, and `rpp check` type-checks the project with a bundled compiler.
 - **Checked.** `rpp lint` finds invalid JSON, missing models and textures, and more. Each rule can
-  warn, fail the build, or be turned off.
+  warn, fail the build, or be turned off, and plugins can add their own.
 - **Live.** `rpp dev` rebuilds on change and serves the pack to Minecraft servers
   through the [JVM dev client](integrations/jvm/README.md).
 - **Shareable.** Plugins are versioned packages in
@@ -124,6 +124,15 @@ export default definePlugin<{ greeting?: string }>({
   generate(ctx) {
     ctx.emit("credits.txt", `${ctx.options.greeting ?? "built"} by rpp`);
   },
+  // Lint rules check the finished pack.
+  rules: {
+    "no-todo": {
+      files: ["assets/*/lang/*.json"],
+      check(ctx, file) {
+        if (file.text.includes("TODO")) ctx.report("has unfinished text");
+      },
+    },
+  },
 });
 ```
 
@@ -150,6 +159,7 @@ Learn more:
 | `rpp search <query>`                           | Search the registry                                      |
 | `rpp codegen`                                  | Write TypeScript types for the project                   |
 | `rpp check`                                    | Type-check the project                                   |
+| `rpp lint`                                     | Report problems in the pack without writing it           |
 | `rpp plugin pack [dir]`                        | Package a plugin for publishing                          |
 
 Set `NO_COLOR=1` to disable color, and use `-v`, `-vv`, or `RUST_LOG` for more logging.

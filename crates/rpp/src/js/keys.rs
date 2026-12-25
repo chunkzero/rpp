@@ -78,7 +78,7 @@ pub(super) fn cache_key(processor_key: u64, bundle: &Bundle) -> u64 {
 /// limits it ran under. Like processors, it ignores the discovered modules.
 pub(super) fn describe_key(processor_key: u64, limits: Limits, wasm: &WasmConfig) -> u64 {
     let mut writer = HashWriter::new();
-    writer.write_str("rpp.js.describe.v2");
+    writer.write_str("rpp.js.describe.v3");
     writer.write_u64(processor_key);
     writer.write_u64(limits.heap_bytes as u64);
     writer.write_u64(u64::try_from(limits.time.as_nanos()).unwrap_or(u64::MAX));

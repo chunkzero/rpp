@@ -215,7 +215,7 @@ mod tests {
             ),
             (
                 json!({ "pack": pack, "lint": { "rules": { "missing-textures": "warn" } } }),
-                "unknown variant `missing-textures`, expected one of `invalid-json`, `missing-model`",
+                "`lint.rules` has no rule `missing-textures`; the built-in rules are `invalid-json`, `missing-model`",
             ),
             (
                 json!({ "pack": pack, "lint": { "rules": { "missing-model": "warning" } } }),

@@ -28,9 +28,10 @@
 //!
 //! | export | args | bytes | returns |
 //! |---|---|---|---|
-//! | `describe` | `null` | – | `{ processors: [{ name, files: string[], priority }], generator, onStart, onFinish }` |
+//! | `describe` | `null` | – | `{ processors: [{ name, files: string[], priority }], rules: [{ name, files: string[], level }], generator, onStart, onFinish }` |
 //! | `init` | `{ plugin, options, pack: { name, description, format: { min, max } } }` | – | `null` |
 //! | `process` | `{ processor, path }` | contents | final contents (`Uint8Array`) |
+//! | `check` | `{ rule, path }` | contents | `null` |
 //! | `generate` | `null` | – | `null` |
 //! | `onStart` | `null` | – | `null` |
 //! | `onFinish` | `{ processed, cached, generated, dropped }` | – | `null` |
@@ -41,6 +42,7 @@
 //! | name | value | bytes | reply |
 //! |---|---|---|---|
 //! | `file` | `{ path, dropped }` | – | `null` |
+//! | `report` | `{ message }` | – | `null` |
 //! | `files` / `source_files` | `{ glob? }` | – | `string[]` |
 //! | `read` / `read_source` | `{ path }` | – | `{ found }` + bytes |
 //! | `emit` | `{ path }` | contents | `null` |
@@ -55,7 +57,7 @@
 //! | `component.load` | `{ name }` | – | `{ handle, functions: [{ path, params: [[name, type]], results: [type] }] }` |
 //! | `component.call` | `{ handle, path, args }` | byte lists, by `[offset, len]` | `{ results }` + byte lists, or `{ failure: { kind: "trap" \| "timeout", message } }` |
 //!
-//! Generator host calls fail outside `generate`; `process.run` additionally requires
+//! `report` fails outside `check`. Generator host calls fail outside `generate`; `process.run` additionally requires
 //! process permissions. Component instances live until the call's host is dropped. Paths are validated as relative pack paths.
 //!
 //! Bundle evaluation and `init` always run on a fixed clock seeded by the plugin id;
@@ -63,7 +65,7 @@
 //! `permissions.clocks` and `permissions.random` are granted, otherwise a fixed clock.
 //!
 //! Each worker thread owns one [`rpp_js::Engine`]. A [`PluginInstance`] keeps one
-//! runtime for processors (module state persists between files) and loads a fresh
+//! runtime for processors and lint rules (module state persists between files) and loads a fresh
 //! runtime for each `generate`, `onStart` and `onFinish` call.
 //!
 //! [`PluginInstance`]: crate::model::PluginInstance

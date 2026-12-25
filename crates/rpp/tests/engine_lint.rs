@@ -6,18 +6,17 @@ use std::sync::Arc;
 
 use common::engine::{build, generator_factory};
 use common::Project;
-use rpp::config::{LintLevel, LintRule};
+use rpp::config::LintLevel;
 use rpp::engine::Engine;
 
 /// The messages for a pack of `files` with the given rule levels and ignored globs.
-fn lint_with(
-    rules: &[(LintRule, LintLevel)],
-    ignore: &[&str],
-    files: &[(&str, &str)],
-) -> Vec<String> {
+fn lint_with(rules: &[(&str, LintLevel)], ignore: &[&str], files: &[(&str, &str)]) -> Vec<String> {
     let project = Project::new();
     let mut config = project.config();
-    config.lint.rules = rules.iter().copied().collect();
+    config.lint.rules = rules
+        .iter()
+        .map(|(rule, level)| (rule.to_string(), *level))
+        .collect();
     config.lint.ignore = ignore.iter().map(|glob| glob.to_string()).collect();
     for (path, contents) in files {
         project.write_src(path, contents);
@@ -168,7 +167,7 @@ fn reports_unused_block_and_item_textures() {
     ];
     assert_eq!(lint(&files), Vec::<String>::new());
     assert_eq!(
-        lint_with(&[(LintRule::UnusedTexture, LintLevel::Warn)], &[], &files),
+        lint_with(&[("unused-texture", LintLevel::Warn)], &[], &files),
         [
             "no model or font in the pack uses `assets/shop/textures/block/old.png`",
             "no model or font in the pack uses `assets/shop/textures/icons/old_gem.png`",
@@ -188,8 +187,8 @@ fn levels_and_ignored_files_select_findings() {
         ("assets/shop/models/old/c.json", "nope"),
     ];
     let rules = [
-        (LintRule::MissingModel, LintLevel::Off),
-        (LintRule::InvalidJson, LintLevel::Error),
+        ("missing-model", LintLevel::Off),
+        ("invalid-json", LintLevel::Error),
     ];
     let messages = lint_with(&rules, &[], &files);
     assert_eq!(messages.len(), 2, "{messages:?}");
