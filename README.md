@@ -20,7 +20,7 @@ WebAssembly components when TypeScript isn't the right tool.
 - **Shareable.** Plugins are versioned packages in
   [rpp-registry](https://github.com/chunkzero/rpp-registry), pinned by `rpp.lock`.
 
-rpp is alpha software (`0.1.0-alpha.0`). Expect breaking changes.
+rpp is alpha software (`0.1.0-alpha.1`). Expect breaking changes.
 
 ## Install
 
@@ -35,6 +35,7 @@ chunkzero = "https://github.com/chunkzero/mise-chunkzero"
 "chunkzero:rpp-nightly" = { version = "latest", prerelease = true }
 ```
 
+Use `chunkzero:rpp-beta` instead to follow the newest alpha, beta, or release candidate.
 Once rpp has a stable release, `"github:chunkzero/rpp" = "latest"` installs it.
 
 Without mise, on Linux x64/arm64 and macOS Intel/Apple Silicon (use a published version):
