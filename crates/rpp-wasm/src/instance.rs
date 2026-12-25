@@ -6,6 +6,7 @@ use wasmtime::component::{ComponentExportIndex, Instance, Val};
 use wasmtime::{Store, Trap};
 
 use crate::engine::ticks_for;
+use crate::executor;
 use crate::store::{Growth, StoreData, MAX_TABLE_ELEMENTS};
 use crate::value::{from_wasmtime, to_wasmtime};
 use crate::{Error, Limits, Result, Value};
@@ -76,9 +77,11 @@ impl WasmInstance {
         let mut results = vec![Val::Bool(false); result_count];
         self.store.data_mut().growth_denied = None;
         self.store.set_epoch_deadline(ticks);
-        function
-            .call(&mut self.store, &params, &mut results)
-            .map_err(|error| map_trap(error, &self.store, self.limits.memory_bytes, deadline))?;
+        executor::run(
+            deadline,
+            function.call_async(&mut self.store, &params, &mut results),
+        )?
+        .map_err(|error| map_trap(error, &self.store, self.limits.memory_bytes, deadline))?;
         results.into_iter().map(from_wasmtime).collect()
     }
 }

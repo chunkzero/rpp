@@ -47,6 +47,10 @@ impl Guest for Component {
             std::hint::black_box(());
         }
     }
+
+    fn sleep(ms: u32) {
+        std::thread::sleep(std::time::Duration::from_millis(ms.into()));
+    }
 }
 
 impl tools::Guest for Component {

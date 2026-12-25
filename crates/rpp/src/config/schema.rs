@@ -144,7 +144,7 @@ impl Default for LimitsConfig {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct WasmConfig {
-    /// Per-instance linear-memory limit in megabytes.
+    /// Per-instance limit on total linear memory in megabytes.
     pub memory_limit_mb: u32,
     /// Maximum wall-clock execution time per component call, in seconds.
     pub execution_deadline_seconds: u64,

@@ -410,7 +410,12 @@ impl WasmInstance {
 - Component calls made from processors use a fresh instance per file so guest globals
   and deterministic random-stream position cannot couple output to worker scheduling.
   Generator and hook calls may reuse an instance for a sequential component workflow.
-- Resource limits: memory cap via `StoreLimits` and epoch interruption.
+- Resource limits are per instance. The memory cap covers all linear memories together, and tables
+  share a fixed cap of 1,000,000 elements. The deadline covers a whole call: epochs interrupt guest
+  code, and a timeout cancels waits in the host, such as sleeps with `permissions.clocks`, file and
+  network I/O. File and DNS operations that have already started may still finish afterwards, and
+  output to a stalled stdout or stderr (`permissions.stdio`) blocks past the deadline. Calls block the
+  plugin's thread while a separate Tokio runtime drives WASI I/O.
 
 ### TypeScript component value representation
 

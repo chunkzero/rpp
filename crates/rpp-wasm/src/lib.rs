@@ -5,6 +5,7 @@
 mod component;
 mod engine;
 mod error;
+mod executor;
 mod instance;
 mod store;
 mod types;

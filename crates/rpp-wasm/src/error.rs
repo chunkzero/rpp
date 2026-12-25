@@ -16,6 +16,9 @@ pub enum Error {
     /// The epoch ticker thread could not be started.
     #[error("failed to start WASM epoch ticker: {0}")]
     EpochTicker(#[source] std::io::Error),
+    /// The runtime for WASI timers and I/O could not be started.
+    #[error("failed to start the WASI runtime: {0}")]
+    Runtime(#[source] std::io::Error),
     /// The current directory could not be resolved for a relative cache path.
     #[error("failed to resolve the current directory for the WASM compilation cache: {0}")]
     CurrentDir(#[source] std::io::Error),
@@ -67,7 +70,7 @@ pub enum Error {
         .source.root_cause()
     )]
     MemoryGrowthDenied {
-        /// Maximum linear memory in bytes.
+        /// Maximum total linear memory in bytes.
         limit: usize,
         /// The failure observed after the denial.
         #[source]
@@ -79,7 +82,7 @@ pub enum Error {
         .source.root_cause()
     )]
     TableGrowthDenied {
-        /// Maximum elements in one table.
+        /// Maximum total table elements.
         limit: usize,
         /// The failure observed after the denial.
         #[source]
