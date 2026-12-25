@@ -8,9 +8,9 @@ use crate::options::{PngLevel, SquashOptions};
 ///   [`PngLevel::Max`] = preset 6), always stripping safe metadata chunks.
 ///
 /// Returns `Some(bytes)` only when the result is strictly smaller than the
-/// input; otherwise `None` (file unchanged, not applicable, or it would have
-/// grown). Recoverable problems (invalid JSON, PNG failures) push a message
-/// into `warnings` and also yield `None`.
+/// input; otherwise `None` (file unchanged, not applicable, invalid JSON, or it
+/// would have grown). PNG failures push a message into `warnings` and also yield
+/// `None`.
 pub(crate) fn squash_file(
     path: &str,
     contents: &[u8],
@@ -18,7 +18,7 @@ pub(crate) fn squash_file(
     warnings: &mut Vec<String>,
 ) -> Option<Vec<u8>> {
     match Kind::of(path)? {
-        Kind::Json if opts.json => squash_json(path, contents, warnings),
+        Kind::Json if opts.json => squash_json(contents),
         Kind::Png if opts.png != PngLevel::Off => squash_png(path, contents, opts.png, warnings),
         _ => None,
     }
@@ -41,16 +41,8 @@ impl Kind {
     }
 }
 
-fn squash_json(path: &str, contents: &[u8], warnings: &mut Vec<String>) -> Option<Vec<u8>> {
-    let value: serde_json::Value = match serde_json::from_slice(contents) {
-        Ok(value) => value,
-        Err(err) => {
-            warnings.push(format!(
-                "{path}: invalid JSON, passed through unchanged ({err})"
-            ));
-            return None;
-        }
-    };
+fn squash_json(contents: &[u8]) -> Option<Vec<u8>> {
+    let value: serde_json::Value = serde_json::from_slice(contents).ok()?;
     let minified = serde_json::to_vec(&value).ok()?;
     (minified.len() < contents.len()).then_some(minified)
 }
@@ -139,11 +131,10 @@ mod tests {
     }
 
     #[test]
-    fn invalid_json_passes_through_with_warning() {
+    fn invalid_json_passes_through() {
         let (out, warnings) = run("bad.json", b"{ nope ", &SquashOptions::default());
         assert!(out.is_none());
-        assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].contains("bad.json"));
+        assert!(warnings.is_empty());
     }
 
     #[test]

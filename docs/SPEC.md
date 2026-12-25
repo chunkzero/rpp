@@ -88,6 +88,16 @@ export default defineConfig({
     },
   },
   dev: { host: "127.0.0.1", port: 8080, open: false },
+  lint: {
+    // Each rule is "off" | "warn" | "error"; these are the defaults (§7).
+    rules: {
+      "invalid-json": "warn",
+      "missing-model": "warn",
+      "missing-texture": "warn",
+      "unused-texture": "off",
+    },
+    ignore: [], // globs of pack files whose findings are left out
+  },
   // Ordered plugin list. Order = tie-break order for processor priority.
   plugins: [
     jsonMinify({ pretty: false }), // a plugin's config factory (its `config` module)
@@ -585,12 +595,24 @@ reloads and `rpp build` can keep an unchanged release archive. `generated` count
 not individual emitted files. External written/removed paths are reported separately.
 `output_digest` is an xxh3 over the final output paths and their content hashes.
 
-After generators run, the engine checks the final pack for references it can't satisfy: model
-parents, textures and overrides, and the models used by blockstates and item definitions. A target
-counts as present in the pack root or in any overlay, and textures also resolve through the pack's
-atlas sources. `minecraft` references are not checked, since vanilla may provide them. Findings are
-warnings, not errors, because a server can load another pack that provides the target. The
-references of each file are kept in `.rpp/cache/references.bin` by content hash.
+After generators run, the engine lints the final pack, whether or not files came from the cache:
+
+| Rule              | Default | Reports                                                                     |
+| ----------------- | ------- | --------------------------------------------------------------------------- |
+| `invalid-json`    | `warn`  | `.json` and `.mcmeta` files that don't parse                                |
+| `missing-model`   | `warn`  | Models used by models, blockstates and item definitions that the pack lacks |
+| `missing-texture` | `warn`  | Textures used by models and bitmap fonts that the pack lacks                |
+| `unused-texture`  | `off`   | Block and item atlas textures that no model, font or atlas source uses      |
+
+A target counts as present in the pack root or in any overlay, and textures also resolve through
+the pack's atlas sources. References to `minecraft` are not checked, since vanilla may provide
+them. The missing rules default to warnings because a server can load another pack that provides
+the target. `unused-texture` cannot see textures that only a server names, such as sprites in text
+components. `lint.ignore` globs match the pack path of the file a finding is about.
+
+`BuildResult.lint` lists the findings, errors first. They never fail the engine's build: the CLI
+fails `rpp build` before writing the release archive, and `rpp dev` only logs them. What the rules
+need from each JSON file is kept in `.rpp/cache/lint.bin` by content hash.
 
 ## 8. Squash (`crates/rpp-squash`)
 
@@ -614,8 +636,8 @@ pub fn zip_to_vec(dir: &Path, release_zip: Option<&Path>) -> Result<Vec<u8>>;
 pub fn run_packsquash(binary: &str, pack_dir: &Path, zip_path: &Path, options_file: Option<&Path>) -> Result<()>;
 ```
 
-- JSON minify: `.json` + `.mcmeta` via serde_json (parse→compact). Invalid JSON = build
-  **warning**, file passed through (some packs ship quirky JSON).
+- JSON minify: `.json` + `.mcmeta` via serde_json (parse→compact). Invalid JSON is passed
+  through; the `invalid-json` lint rule reports it (§7).
 - PNG: `oxipng` library — Fast = preset 2, Max = preset 6 + `Zopfli` off (keep build
   times sane); always strip safe metadata chunks.
 - Zip: `zip` crate, deflate, entries sorted by path, fixed DOS timestamp (1980-01-01),
@@ -651,6 +673,8 @@ pub fn run_packsquash(binary: &str, pack_dir: &Path, zip_path: &Path, options_fi
 - `rpp check` — `codegen`, then run `tsc -p tsconfig.json --noEmit`. The compiler is
   `RPP_TSC`, else `toolchain/typescript/7.0.2/tsc` beside the `rpp` executable (bundled in
   release archives), else `tsc` on PATH (TypeScript 7+). A non-zero exit fails the command.
+- `rpp lint` — run the plugins and report every lint finding (§7) without writing the pack or
+  external outputs. Plugin hooks still run. Exits with status 1 when a finding is an error.
 - `rpp add <name>[@range] | path:<dir>`, `rpp remove <name>`, `rpp update [name...]` and
   `rpp search <query>` manage the `rpp.json` dependencies and `rpp.lock` (§6). The Lua-era
   `rpp plugin add|remove|list|update|search` and `rpp component` commands are gone.

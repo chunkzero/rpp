@@ -7,7 +7,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{build, stderr, write};
+use common::{build, run, stderr, write};
 
 /// An `rpp.config.ts` whose `defineConfig` object body is `body`.
 fn config_ts(body: &str) -> String {
@@ -323,4 +323,40 @@ fn clean_rejects_output_outside_project() {
         .expect("run rpp clean");
     assert!(!out.status.success());
     assert!(victim.join("keep.txt").exists());
+}
+
+#[test]
+fn lint_errors_fail_build_and_lint_but_warnings_do_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    scaffold(root);
+    write(
+        root,
+        "src/assets/shop/models/a.json",
+        r#"{"parent":"shop:gone"}"#,
+    );
+
+    let out = run(root, &["lint"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("warning: `assets/shop/models/a.json` uses model `shop:gone`"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!root.join("dist").exists(), "lint writes no output");
+    assert!(build(root, &[]).status.success());
+
+    let config = std::fs::read_to_string(root.join("rpp.config.ts")).unwrap();
+    let config = config.replace(
+        "  plugins:",
+        "  lint: { rules: { \"missing-model\": \"error\" } },\n  plugins:",
+    );
+    std::fs::write(root.join("rpp.config.ts"), config).unwrap();
+    for command in ["lint", "build"] {
+        let out = run(root, &[command]);
+        assert_eq!(out.status.code(), Some(1), "{command}");
+        let output = stderr(&out);
+        assert!(output.contains("(missing-model)"), "{output}");
+        assert!(output.contains("error: 1 lint error"), "{output}");
+    }
 }

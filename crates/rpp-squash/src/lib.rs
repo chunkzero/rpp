@@ -8,9 +8,8 @@
 //! - [`zip_to_vec`] — the same deterministic layout, unoptimized, built in memory.
 //! - [`run_packsquash`] — delegate to an external PackSquash binary.
 //!
-//! Recoverable per-file problems (invalid JSON, PNG optimization failures) are
-//! never returned as errors: the file is passed through unchanged and a warning
-//! is collected into [`SquashReport::warnings`].
+//! Invalid JSON and PNGs that cannot be optimized are never errors: the file is passed
+//! through unchanged, and PNG failures are collected into [`SquashReport::warnings`].
 //!
 //! # Example
 //! ```no_run

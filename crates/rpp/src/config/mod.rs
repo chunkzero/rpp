@@ -15,8 +15,8 @@ mod validate;
 
 pub use schema::{
     BuildConfig, Config, DevConfig, FilterPattern, FormatRange, LanguageConfig, LimitsConfig,
-    OverlayConfig, PackConfig, PluginConfig, PluginPermissions, PngSetting, SecurityMode,
-    SquashConfig, SquashEngine, WasmConfig,
+    LintConfig, LintLevel, LintRule, OverlayConfig, PackConfig, PluginConfig, PluginPermissions,
+    PngSetting, SecurityMode, SquashConfig, SquashEngine, WasmConfig,
 };
 
 pub(crate) use validate::{is_overlay_directory, validate_format};
@@ -38,6 +38,7 @@ impl Config {
             },
             build: BuildConfig::default(),
             dev: DevConfig::default(),
+            lint: LintConfig::default(),
             plugins: Vec::new(),
         }
     }

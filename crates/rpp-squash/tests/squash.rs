@@ -37,7 +37,7 @@ fn squash_zip_optimizes_strips_and_reports() {
     fs::write(root.join("assets/a.json"), pretty_json).unwrap();
     fs::write(root.join("pack.mcmeta"), b"{\n  \"pack\": 1\n}").unwrap();
     fs::write(root.join("tex.png"), make_png()).unwrap();
-    // Strippable junk + invalid JSON for the warning path.
+    // Strippable junk + invalid JSON, which is passed through.
     fs::write(root.join(".DS_Store"), b"junk").unwrap();
     fs::write(root.join("broken.json"), b"{ not json ").unwrap();
 
@@ -65,10 +65,9 @@ fn squash_zip_optimizes_strips_and_reports() {
     assert_eq!(fs::read(root.join("assets/a.json")).unwrap(), pretty_json);
     assert!(root.join(".DS_Store").exists());
 
-    // broken.json passed through + produced a warning.
+    // broken.json passed through.
     assert_eq!(zip_entry(&zip_bytes, "broken.json"), b"{ not json ");
-    assert_eq!(report.warnings.len(), 1, "warnings: {:?}", report.warnings);
-    assert!(report.warnings[0].contains("broken.json"));
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 }
 
 // ---------------------------------------------------------------------------

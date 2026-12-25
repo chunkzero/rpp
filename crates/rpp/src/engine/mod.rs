@@ -21,10 +21,10 @@ mod external;
 mod file_phase;
 mod generator;
 mod keys;
+mod lint;
 mod output;
 mod output_sync;
 mod overlay;
-mod references;
 mod result;
 mod session;
 mod worker;
@@ -44,7 +44,7 @@ use crate::util::glob::GlobSet;
 use self::keys::{compile_processors, CompiledProcessor};
 use self::session::BuildSession;
 
-pub use self::result::{BuildResult, ChangeReport, ExternalChangeReport};
+pub use self::result::{BuildResult, ChangeReport, ExternalChangeReport, LintFinding};
 
 /// Builder for an [`Engine`].
 pub struct EngineBuilder {
@@ -159,8 +159,35 @@ impl Engine {
 
     /// Run a full (incremental) build.
     pub fn build(&self) -> Result<BuildResult> {
-        self.config.validate_source(&self.project_root)?;
         let start = Instant::now();
+        self.run(|session, lint| {
+            let stats = session.stats.clone();
+            let output_digest = session.output.digest();
+            let changes = session.finish()?;
+            Ok(BuildResult {
+                processed: stats.processed,
+                cached: stats.cached,
+                generated: stats.generated,
+                dropped: stats.dropped,
+                duration: start.elapsed(),
+                changes,
+                output_digest,
+                lint,
+            })
+        })
+    }
+
+    /// Run the plugins and check the resulting pack without writing it or any external output.
+    pub fn lint(&self) -> Result<Vec<LintFinding>> {
+        self.run(|_, lint| Ok(lint))
+    }
+
+    /// Produce and check the pack in memory, then hand it to `finish`.
+    fn run<T>(
+        &self,
+        finish: impl FnOnce(BuildSession<'_>, Vec<LintFinding>) -> Result<T>,
+    ) -> Result<T> {
+        self.config.validate_source(&self.project_root)?;
         boundary::validate_destinations(&self.config, &self.project_root, &self.factories)?;
         external::validate_previous(&self.config, &self.project_root)?;
 
@@ -180,28 +207,16 @@ impl Engine {
         session.process_files(sources)?;
         session.run_generators(&mut instances)?;
         session.insert_plugin_overlays()?;
-        let stats = session.stats.clone();
         for instance in &mut instances {
-            instance.on_build_finish(&stats)?;
+            instance.on_build_finish(&session.stats)?;
         }
-        let output_digest = session.output.digest();
-        let missing_references = references::missing(
+        let findings = lint::check(
+            &self.config.lint,
             &session.output,
             &session.store,
-            &self.cache_dir.join("references.bin"),
+            &self.cache_dir.join("lint.bin"),
         )?;
-        let changes = session.finish()?;
-
-        Ok(BuildResult {
-            processed: stats.processed,
-            cached: stats.cached,
-            generated: stats.generated,
-            dropped: stats.dropped,
-            duration: start.elapsed(),
-            changes,
-            output_digest,
-            missing_references,
-        })
+        finish(session, findings)
     }
 
     /// Pack sources under the source directory, excluding plugin authoring inputs.

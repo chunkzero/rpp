@@ -7,6 +7,7 @@ use serde_json::Value;
 use super::{Config, FormatRange, PackConfig, PluginConfig, SecurityMode};
 use crate::error::{Error, Result};
 use crate::manifest::{is_valid_id, ID_GRAMMAR};
+use crate::util::glob::GlobSet;
 
 fn config_error(path: &Path, message: String) -> Error {
     Error::Config {
@@ -29,6 +30,7 @@ impl Config {
             ));
         }
         self.pack.validate().map_err(&fail)?;
+        GlobSet::new(&self.lint.ignore).map_err(|e| fail(format!("`lint.ignore`: {e}")))?;
         for plugin in &self.plugins {
             plugin.validate(path)?;
         }
