@@ -136,6 +136,9 @@ jobs:
           save-cache: ${{ github.event_name != 'pull_request' }}
           v8-profile: release
       - run: cargo build --release --locked -p rpp-cli
+      - name: Save the prebuilt V8 library for the Cargo cache
+        if: github.event_name != 'pull_request'
+        run: .github/scripts/v8-archive.sh save target/release
       - name: Build the grayscale WASIp2 component
         run: |
           cargo build --locked --release --target wasm32-wasip2 --manifest-path examples/plugins/grayscale-wasm/guest/Cargo.toml
