@@ -4,7 +4,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use rpp_squash::{run_packsquash, squash_zip, PngLevel, SquashOptions};
+use rpp_squash::{run_packsquash, squash_zip, EntrySources, PngLevel, SquashOptions};
 
 // ---------------------------------------------------------------------------
 // squash_zip end-to-end
@@ -49,7 +49,7 @@ fn squash_zip_optimizes_strips_and_reports() {
 
     let out = tempfile::tempdir().unwrap();
     let zip_path = out.path().join("pack.zip");
-    let report = squash_zip(root, &zip_path, &opts).unwrap();
+    let report = squash_zip(root, &zip_path, &opts, &EntrySources::new()).unwrap();
     let zip_bytes = fs::read(&zip_path).unwrap();
 
     // .DS_Store left out of the archive.
@@ -89,7 +89,7 @@ fn write_zip(root: &Path, zip_path: &Path) {
         json: false,
         ..Default::default()
     };
-    squash_zip(root, zip_path, &opts).unwrap();
+    squash_zip(root, zip_path, &opts, &EntrySources::new()).unwrap();
 }
 
 fn zip_entry(zip_bytes: &[u8], name: &str) -> Vec<u8> {

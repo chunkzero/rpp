@@ -9,7 +9,7 @@ use rpp::config::{PngSetting, SquashEngine};
 use rpp::engine::{BuildResult, Engine};
 use rpp_squash::{run_packsquash, squash_zip, PngLevel, SquashOptions, SquashReport};
 
-use self::release::ReleaseInputs;
+use self::release::{ReleaseInputs, ReleaseRecord};
 use crate::codegen;
 use crate::project::Project;
 use crate::ui;
@@ -183,7 +183,7 @@ fn squash_packsquash(project: &Project) -> Result<()> {
 ///
 /// The existing archive is kept when the build changed no output and the archive still
 /// matches the record written with it for the same inputs, which include the engine's
-/// digest of the output.
+/// digest of the output. Otherwise its entries for unchanged files are reused.
 fn squash_builtin(project: &Project, result: &BuildResult) -> Result<()> {
     let squash = &project.config.build.squash;
     let zip_path = project.release_zip();
@@ -191,7 +191,8 @@ fn squash_builtin(project: &Project, result: &BuildResult) -> Result<()> {
     let start = Instant::now();
     let inputs = ReleaseInputs::current(project, result);
     let unchanged_output = result.changes.written.is_empty() && result.changes.removed.is_empty();
-    if unchanged_output && release::is_current(project, &inputs, &zip_path) {
+    let record = ReleaseRecord::load(project, &zip_path);
+    if unchanged_output && record.as_ref().is_some_and(|record| record.is_for(&inputs)) {
         ui::detail(format!(
             "release archive unchanged -> {}",
             zip_path.display()
@@ -203,10 +204,11 @@ fn squash_builtin(project: &Project, result: &BuildResult) -> Result<()> {
         png: png_level(squash.png),
         strip: squash.strip.clone(),
     };
-    let report = squash_zip(&project.output_dir(), &zip_path, &opts)
+    let previous = record.map_or_else(Default::default, |record| record.reusable(&inputs));
+    let report = squash_zip(&project.output_dir(), &zip_path, &opts, &previous)
         .with_context(|| format!("writing zip {}", zip_path.display()))?;
     report_squash(&report);
-    if let Err(error) = release::remember(project, inputs, &zip_path) {
+    if let Err(error) = release::remember(project, inputs, report.sources, &zip_path) {
         ui::warn(format!(
             "could not record the release archive for reuse: {error:#}"
         ));

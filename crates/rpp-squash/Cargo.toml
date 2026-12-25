@@ -16,6 +16,7 @@ rayon.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
+twox-hash = { version = "2.1.2", default-features = false, features = ["std", "xxhash3_64"] }
 walkdir.workspace = true
 zip.workspace = true
 

@@ -597,12 +597,16 @@ references of each file are kept in `.rpp/cache/references.bin` by content hash.
 ```rust
 pub struct SquashOptions { pub json: bool, pub png: PngLevel, pub strip: Vec<String>, /* … */ }
 pub enum PngLevel { Off, Fast, Max }
-pub struct SquashReport { pub files_optimized: usize, pub files_stripped: usize, pub bytes_before: u64, pub bytes_after: u64, pub warnings: Vec<String> }
+pub struct SquashReport { pub files_optimized: usize, pub files_stripped: usize, pub bytes_before: u64, pub bytes_after: u64, pub warnings: Vec<String>, pub sources: EntrySources }
+/// xxh3 of the source contents of archived files, by archive path.
+pub type EntrySources = BTreeMap<String, u64>;
 
 /// Write a deterministic release zip of `dir` (sorted entries, fixed timestamps, deflate),
 /// leaving out `strip` matches and optimizing files in memory; `dir` is not modified.
 /// Written atomically: staged in a temp file beside `zip_path`, mode 0644, then renamed.
-pub fn squash_zip(dir: &Path, zip_path: &Path, opts: &SquashOptions) -> Result<SquashReport>;
+/// Files that still match `previous`, the `sources` of the archive now at `zip_path`, are
+/// copied from it instead of being optimized again; the resulting archive is the same.
+pub fn squash_zip(dir: &Path, zip_path: &Path, opts: &SquashOptions, previous: &EntrySources) -> Result<SquashReport>;
 /// The same deterministic layout without optimization, built in memory, leaving out
 /// `release_zip` and its staging files when it is inside `dir`.
 pub fn zip_to_vec(dir: &Path, release_zip: Option<&Path>) -> Result<Vec<u8>>;
@@ -623,8 +627,9 @@ pub fn run_packsquash(binary: &str, pack_dir: &Path, zip_path: &Path, options_fi
 - `rpp build` keeps an existing builtin release archive when the build wrote and removed no
   output and `.rpp/cache/release.json` records the same inputs (`json`, `png`, `strip`, rpp
   version, and an xxh3 over the sorted output paths and content hashes) and the archive's
-  current size and xxh3. Otherwise, and always after `--no-cache`, the archive is
-  rewritten. Failing to save the record is only a warning.
+  current size and xxh3. Otherwise the archive is rewritten; when only the output or `strip`
+  differs, the entries of files whose contents did not change are copied from the old
+  archive. `--no-cache` drops the record, so everything is optimized again. Failing to save the record is only a warning.
 
 ## 9. CLI (`crates/rpp-cli`, binary name `rpp`)
 
