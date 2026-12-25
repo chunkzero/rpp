@@ -35,7 +35,7 @@ pub const GLOBALS_DTS: &str = include_str!("globals.d.ts");
 /// The bundler and runtime versions this build pins. Bundles and plugin results may differ
 /// between versions, so caches of them should key on this.
 pub const ENGINE_VERSION: &str =
-    "rolldown@1.6.0 oxc@0.164.0 deno_core@0.412.0 deno_web@0.290.0 deno_webidl@0.259.0";
+    "rolldown@1.6.0 oxc@0.164.0 deno_core@0.415.0 deno_web@0.293.0 deno_webidl@0.262.0";
 
 #[cfg(test)]
 mod tests {
