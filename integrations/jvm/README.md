@@ -2,7 +2,7 @@
 
 Java 21+ library connecting server integrations to `rpp dev`. It receives the
 current pack on connection and changed packs after rebuilds. Minecraft APIs stay
-in caller code. The runnable Minestom example requires Java 25 and Minecraft 26.2.
+in caller code. The runnable Minestom example requires Java 25 and Minecraft 26.4.1.
 
 ## Build and use
 
@@ -84,8 +84,8 @@ In another terminal:
 mise exec -- just jvm :examples:minestom:run
 ```
 
-Join `127.0.0.1:25565` with Minecraft 26.2, allow server resource packs, and open
-the pause menu. The example pack changes its heading to “RPP live pack”.
+Join `127.0.0.1:25565` with Minecraft 26.4.1, allow server resource packs, and
+open the pause menu. The example pack changes its heading to “RPP live pack”.
 Edit `examples/pack/src/assets/minecraft/lang/en_us.json` under this directory,
 changing that heading. RPP rebuilds, publishes a ZIP and SHA-1, and sends metadata
 over SSE. The example schedules a pack offer to every online player and prints
@@ -94,7 +94,7 @@ each player's pack status. Reopen the pause menu to see the new heading.
 The example binds to loopback and uses Minestom's offline mode for local testing.
 It offers the current pack on first spawn, uses a stable pack UUID, and replaces
 previous packs. Stop both commands with Ctrl-C when finished. The sample format
-88.0 matches [Minecraft 26.2](https://feedback.minecraft.net/hc/en-us/articles/46690753273997-Minecraft-Java-Edition-26-2).
+104 matches Minecraft 26.4 and 26.4.1.
 The offer and response APIs follow [Minestom's resource-pack guide](https://minestom.net/docs/adventure/resource-packs).
 
 To exercise failures, make `rpp.config.ts` invalid after the server starts: RPP reports a
