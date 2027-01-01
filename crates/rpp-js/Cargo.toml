@@ -14,7 +14,7 @@ deno_core = "=0.415.0"
 deno_error = "=0.7.1"
 deno_web = "=0.293.0"
 deno_webidl = "=0.262.0"
-oxc = { version = "=0.164.0", default-features = false, features = [
+oxc = { version = "=0.165.1", default-features = false, features = [
   "codegen",
   "isolated_declarations",
 ] }
